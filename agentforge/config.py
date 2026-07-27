@@ -1,0 +1,21 @@
+import os
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Config:
+    def __init__(self):
+        self.openai_api_key = os.environ.get("OPENAI_API_KEY", "")
+        self.skills_dir = PROJECT_ROOT / "skills"
+        self.tasks_dir = PROJECT_ROOT / "tasks"
+        self.data_dir = PROJECT_ROOT / "data"
+        self.trajectories_dir = self.data_dir / "trajectories"
+        self.results_dir = self.data_dir / "results"
+        self.agent_model = "gpt-4o"
+        self.judge_model = "gpt-4o"
+        self.max_planner_rules = 8
+
+    def ensure_dirs(self):
+        for d in [self.trajectories_dir, self.results_dir]:
+            d.mkdir(parents=True, exist_ok=True)
