@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from openai import AsyncOpenAI
 from agentforge.types import Score
-from agentforge.llm_utils import get_content
+from agentforge.llm_utils import call_llm, get_content
 
 QUALITY_PROMPT = """Rate the code quality of the implementation on a scale of 1-5.
 Consider: readability, correct error handling, appropriate naming, minimal changes.
@@ -77,7 +77,7 @@ class Scorer:
                     code_snippets.append(f"// {py_file.name}\n{content[:2000]}")
 
             if code_snippets:
-                resp = await self.judge.chat.completions.create(
+                resp = await call_llm(self.judge,
                     model=self.judge_model,
                     messages=[
                         {"role": "system", "content": QUALITY_PROMPT},
@@ -104,7 +104,7 @@ class Scorer:
             known_issues = problem_path.read_text() if problem_path.exists() else "3 issues to find"
             total_issues = 3  # default
 
-            resp = await self.judge.chat.completions.create(
+            resp = await call_llm(self.judge,
                 model=self.judge_model,
                 messages=[
                     {"role": "system", "content": REVIEW_PROMPT.format(known_issues=known_issues, total_issues=total_issues)},

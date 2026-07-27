@@ -2,7 +2,7 @@ import yaml
 from openai import AsyncOpenAI
 from agentforge.types import Skill, Pattern
 from agentforge.skill_loader import save_skill
-from agentforge.llm_utils import get_content
+from agentforge.llm_utils import call_llm, get_content
 
 SKILL_GEN_PROMPT = """You are a skill engineer. Improve a Planner agent's skill based on
 identified failure patterns and examples of successful trajectories.
@@ -66,7 +66,7 @@ class SkillGenerator:
             "examples": current_skill.examples,
         }, allow_unicode=True, default_flow_style=False, sort_keys=False)
 
-        resp = await self.client.chat.completions.create(
+        resp = await call_llm(self.client,
             model=self.model,
             messages=[
                 {"role": "system", "content": SKILL_GEN_PROMPT.format(

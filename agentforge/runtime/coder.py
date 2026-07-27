@@ -2,10 +2,10 @@ import json
 
 from openai import AsyncOpenAI
 
+from agentforge.llm_utils import call_llm, get_message
 from agentforge.runtime.tools import TOOL_DEFINITIONS, TOOL_MAP, ToolError
 from agentforge.types import CoderStep
 from agentforge.skill_loader import load_skill
-from agentforge.llm_utils import get_message
 
 
 class CoderNode:
@@ -15,26 +15,33 @@ class CoderNode:
         self.model = model
         self.max_turns = 15
 
-    async def __call__(self, state: dict) -> dict:
+    async def __call__(self, state: dict, feedback: str | None = None) -> dict:
         task = state["task"]
         plan = state["plan"]
         code_dir = task.code_dir
 
-        messages = [
-            {"role": "system", "content": self._build_system_prompt(code_dir)},
-            {"role": "user", "content": (
-                f"Task: {task.problem_path}\n\n"
-                f"Plan to execute:\n{plan}\n\n"
-                f"Working directory: {code_dir}\n"
-                f"Begin executing the plan step by step. Read files first, then make changes."
-            )}
-        ]
-
-        steps: list[CoderStep] = []
-        total_tokens = 0
+        # Reuse existing conversation if this is a feedback/retry call
+        if feedback and "coder_messages" in state:
+            messages = state["coder_messages"]
+            messages.append({"role": "user", "content": feedback})
+            steps: list[CoderStep] = state.get("coder_steps", [])
+            total_tokens = state.get("coder_token_usage", 0)
+        else:
+            messages = [
+                {"role": "system", "content": self._build_system_prompt(code_dir)},
+                {"role": "user", "content": (
+                    f"Task: {task.problem_path}\n\n"
+                    f"Plan to execute:\n{plan}\n\n"
+                    f"Working directory: {code_dir}\n"
+                    f"Begin executing the plan step by step. Read files first, then make changes."
+                )}
+            ]
+            steps: list[CoderStep] = []
+            total_tokens = 0
 
         for turn in range(self.max_turns):
-            resp = await self.client.chat.completions.create(
+            resp = await call_llm(
+                self.client,
                 model=self.model,
                 messages=messages,
                 tools=TOOL_DEFINITIONS,
@@ -88,6 +95,7 @@ class CoderNode:
                     "content": truncated,
                 })
 
+        state["coder_messages"] = messages
         state["coder_steps"] = steps
         state["coder_token_usage"] = total_tokens
         return state

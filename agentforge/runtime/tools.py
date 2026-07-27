@@ -1,3 +1,4 @@
+import re
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,38 @@ class ToolError(Exception):
 
 
 MAX_OUTPUT_LENGTH = 2000
+
+# Dangerous shell patterns blocked for safety
+_BLOCKED_PATTERNS: list[tuple[str, str]] = [
+    # Pattern -> Reason
+    (r"\brm\s+-rf\s+/", "recursive force delete on root directory"),
+    (r"\brm\s+-rf\s+\S*\*\S*", "recursive force delete with wildcard"),
+    (r"\bsudo\b", "privilege escalation via sudo"),
+    (r"\bchmod\s+777\s+/", "world-writable permission on root path"),
+    (r"\bchmod\s+-R\s+777", "recursive world-writable permission"),
+    (r"\bchown\s+-R\s", "recursive ownership change"),
+    (r":\(\)\s*\{", "fork bomb pattern"),
+    (r"\bdd\s+if=", "raw disk write"),
+    (r"\bmkfs\.", "filesystem format"),
+    (r"\bwget\s+.*\|\s*(ba)?sh\b", "pipe download to shell (wget)"),
+    (r"\bcurl\s+.*\|\s*(ba)?sh\b", "pipe download to shell (curl)"),
+    (r"\b>+\s*/dev/sd[a-z]", "overwrite block device"),
+    (r"\bgit\s+push\s+.*--force\b", "force push"),
+    (r"\beval\s+", "evaluating arbitrary string"),
+    (r"\bkill\s+-9\s+-1\b", "kill all processes"),
+    (r"\breboot\b", "system reboot"),
+    (r"\bshutdown\b", "system shutdown"),
+    (r"\bpasswd\b", "password change attempt"),
+    (r"\biptables\s+-F\b", "flush firewall rules"),
+]
+
+
+def _check_shell_safety(command: str) -> str | None:
+    """Check a shell command for dangerous patterns. Returns error message or None if safe."""
+    for pattern, reason in _BLOCKED_PATTERNS:
+        if re.search(pattern, command, re.IGNORECASE):
+            return f"Blocked for safety: {reason} (matched: '{pattern}')"
+    return None
 
 
 def read_file(path: str) -> str:
@@ -58,8 +91,12 @@ def run_shell(command: str, cwd: str = "/tmp") -> str:
         Combined stdout and stderr output, truncated to MAX_OUTPUT_LENGTH.
 
     Raises:
-        ToolError: If the command times out (30s limit).
+        ToolError: If the command times out (30s limit) or is blocked by safety check.
     """
+    safety_error = _check_shell_safety(command)
+    if safety_error:
+        return safety_error
+
     try:
         result = subprocess.run(
             command, shell=True, cwd=cwd,

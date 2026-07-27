@@ -2,7 +2,7 @@ import json
 import random
 from openai import AsyncOpenAI
 from agentforge.types import Reflection
-from agentforge.llm_utils import get_content
+from agentforge.llm_utils import call_llm, get_content
 
 REFLECTION_PROMPT = """You are an agent behavior analyst. Analyze why a Planner's plan
 led to task failure.
@@ -52,7 +52,7 @@ Final Score: {score_total}
 
 Why did this plan fail?"""
 
-        resp = await self.client.chat.completions.create(
+        resp = await call_llm(self.client,
             model=self.model,
             messages=[
                 {"role": "system", "content": REFLECTION_PROMPT},
