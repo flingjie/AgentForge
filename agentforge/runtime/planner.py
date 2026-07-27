@@ -1,6 +1,7 @@
 from openai import AsyncOpenAI
 from agentforge.skill_loader import load_skill
 from agentforge.types import PlannerOutput
+from agentforge.llm_utils import get_content
 
 
 class PlannerNode:
@@ -47,7 +48,7 @@ class PlannerNode:
             model=self.model,
             messages=messages,
         )
-        plan = resp.choices[0].message.content or ""
+        plan = get_content(resp)
         token_usage = resp.usage.total_tokens if resp.usage else 0
 
         state["plan"] = plan

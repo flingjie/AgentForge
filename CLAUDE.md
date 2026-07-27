@@ -10,24 +10,24 @@ AgentForge is an AI Coding Agent Evolution Platform -- a system that runs coding
 
 ```bash
 # Install
-pip install -e .
+uv sync
 
 # Run agent on all tasks
-agentforge run --planner skills/planner.v1.yaml --tasks tasks/
+uv run agentforge run --planner skills/planner.v1.yaml --tasks tasks/
 # With trajectory recording
-agentforge run --planner skills/planner.v1.yaml --tasks tasks/ --trajectories data/trajectories/planner.v1_trajectories.jsonl --output data/results/planner.v1_scores.json
+uv run agentforge run --planner skills/planner.v1.yaml --tasks tasks/ --trajectories data/trajectories/planner.v1_trajectories.jsonl --output data/results/planner.v1_scores.json
 
 # Run GEPA optimization
-agentforge optimize --trajectories data/trajectories/planner.v1_trajectories.jsonl --planner skills/planner.v1.yaml
+uv run agentforge optimize --trajectories data/trajectories/planner.v1_trajectories.jsonl --planner skills/planner.v1.yaml
 # Multi-round
-agentforge optimize --trajectories data/trajectories/planner.v1_trajectories.jsonl --rounds 3
+uv run agentforge optimize --trajectories data/trajectories/planner.v1_trajectories.jsonl --rounds 3
 
 # Compare versions
-agentforge compare --v1 data/results/planner.v1_scores.json --v2 data/results/planner.v2_scores.json
+uv run agentforge compare --v1 data/results/planner.v1_scores.json --v2 data/results/planner.v2_scores.json
 
 # Tests
-pytest tests/ -v
-pytest tests/test_tools.py -v  # single test file
+uv run pytest tests/ -v
+uv run pytest tests/test_tools.py -v  # single test file
 ```
 
 ## Architecture

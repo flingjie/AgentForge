@@ -13,8 +13,8 @@ class Config:
         self.data_dir = PROJECT_ROOT / "data"
         self.trajectories_dir = self.data_dir / "trajectories"
         self.results_dir = self.data_dir / "results"
-        self.agent_model = "gpt-4o"
-        self.judge_model = "gpt-4o"
+        self.agent_model = "qwen3-coder-next"
+        self.judge_model = "qwen3-max"
         self.max_planner_rules = 8
 
     def ensure_dirs(self):

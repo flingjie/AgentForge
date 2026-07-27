@@ -1,6 +1,7 @@
 import json
 from openai import AsyncOpenAI
 from agentforge.types import Reflection, Pattern
+from agentforge.llm_utils import get_content
 
 PATTERN_MINING_PROMPT = """You are analyzing multiple agent failure reflections to find common patterns.
 
@@ -45,7 +46,7 @@ class PatternMiner:
             response_format={"type": "json_object"},
         )
 
-        result = json.loads(resp.choices[0].message.content)
+        result = json.loads(get_content(resp))
 
         patterns = []
         for p in result.get("patterns", []):

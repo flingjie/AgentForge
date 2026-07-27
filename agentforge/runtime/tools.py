@@ -85,7 +85,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Absolute path to the file"}
+                    "path": {"type": "string", "description": "Path to the file (relative to workspace, or absolute)"}
                 },
                 "required": ["path"]
             }
