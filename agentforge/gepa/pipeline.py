@@ -75,7 +75,7 @@ class OptimizationPipeline:
         new_results = []
         for i, task in enumerate(tasks):
             print(f"  [{i+1}/{len(tasks)}] {task.id}-{task.slug}...")
-            state = await graph.run(task, agent_version=new_version)
+            state = await graph.run(task)
             score = await scorer.score_with_quality(task, code_dir=task.code_dir)
             state["score"] = score
             recorder.record(state, task, new_version)

@@ -1,3 +1,4 @@
+import re
 import subprocess
 import json
 from pathlib import Path
@@ -39,8 +40,12 @@ class Scorer:
                 cwd=cwd, capture_output=True, text=True, timeout=60,
             )
             output = result.stdout
-            passed = output.count(" PASSED")
-            failed = output.count(" FAILED")
+            # pytest may emit ANSI color codes, stripping them for reliable parsing.
+            # Also strip ANSI from stderr if present in combined output.
+            clean = re.sub(r'\x1b\[[0-9;]*m', '', output)
+            # pytest -v format: "path::test_name PASSED [ xx%]" or "path::test_name FAILED [ xx%]"
+            passed = len(re.findall(r'::\S+\s+PASSED\s+\[', clean))
+            failed = len(re.findall(r'::\S+\s+FAILED\s+\[', clean))
             total_tests = passed + failed
             pytest_rate = passed / total_tests if total_tests > 0 else 0.0
 
@@ -100,14 +105,14 @@ class Scorer:
             total_issues = 3  # default
 
             resp = await self.judge.chat.completions.create(
-                model="gpt-4o",
+                model=self.judge_model,
                 messages=[
                     {"role": "system", "content": REVIEW_PROMPT.format(known_issues=known_issues, total_issues=total_issues)},
                     {"role": "user", "content": f"Code review output:\n\n{review_text}"}
                 ],
                 response_format={"type": "json_object"},
             )
-            judge_result = json.loads(resp.choices[0].message.content)
+            judge_result = json.loads(get_content(resp))
             issues_found_rate = min(judge_result["issues_found"] / total_issues, 1.0)
             suggestion_quality = (judge_result["suggestion_quality"] - 1) / 4
 

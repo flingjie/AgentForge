@@ -13,7 +13,7 @@ MVP 聚焦于优化一个特定的 agent 组件——**Planner**。不对 Coder 
 
 ## 1. Agent Architecture
 
-三个角色组成的 DeepAgent graph：
+三个角色组成的 agent graph：
 
 ```
 Planner ──▶ Coder ──▶ Tester
@@ -47,9 +47,9 @@ tasks/
 
 | Type | Count | Description |
 |------|-------|-------------|
-| implementation | 12 | 根据需求实现功能，code/ 里有骨架代码 |
+| implementation | 13 | 根据需求实现功能，code/ 里有骨架代码 |
 | bugfix | 8 | code/ 里包含预置 bug，agent 需要找到并修复 |
-| review | 5 | code/ 里有待审查的代码，agent 输出 review 意见 |
+| review | 4 | code/ 里有待审查的代码，agent 输出 review 意见 |
 
 **Total: 25 tasks.**
 
@@ -148,7 +148,7 @@ Coder 和 Tester 的 skill 文件也是同样格式，但固定不参与 GEPA �
 
 ### Implementation
 
-通过 DeepAgents 的 callback/hook 机制注入 `TrajectoryRecorder`，在每个 node 执行前后记录输入/输出/token 用量，追加一行 JSONL。
+`TrajectoryRecorder` 在 AgentGraph 完成一次完整 run（Planner → Coder → Tester → Scorer）后被 CLI 或 GEPA pipeline 调用，将 state dict 序列化为 JSONL 并追加写入文件。记录在评分之后进行，确保 trajectory 包含 score 字段。
 
 ### What's NOT Recorded
 
@@ -166,7 +166,7 @@ Coder 和 Tester 的 skill 文件也是同样格式，但固定不参与 GEPA �
                                     │
                     ┌───────────────▼────────────────┐
                     │  Step 2: Reflection             │
-                    │  每条失败轨迹 → GPT-4o 分析根因  │
+                    │  每条失败轨迹 → LLM 分析根因      │
                     │  10 条失败 → 10 条 reflection   │
                     └───────────────┬────────────────┘
                                     │
@@ -191,7 +191,7 @@ Coder 和 Tester 的 skill 文件也是同样格式，但固定不参与 GEPA �
 
 **Invocation:**
 ```bash
-agentforge optimize --trajectories data/trajectories/v1/trajectories.jsonl
+agentforge optimize --trajectories data/trajectories/planner.v1_trajectories.jsonl --planner skills/planner.v1.yaml
 ```
 
 **Edge cases:**
@@ -200,7 +200,7 @@ agentforge optimize --trajectories data/trajectories/v1/trajectories.jsonl
 
 ### Step 2: Reflection
 
-只分析失败任务。GPT-4o prompt：
+只分析失败任务。LLM prompt（model 由 config.judge_model 控制）：
 
 ```
 System: 分析 Planner 的计划为什么导致失败。
@@ -220,7 +220,7 @@ Categories: `missing_context | wrong_order | too_vague | over_scoped`
 
 ### Step 3: Pattern Mining
 
-GPT-4o 聚合所有 reflection：
+LLM 聚合所有 reflection（model 由 config.judge_model 控制）：
 
 ```
 System: 找出最常见的 2-3 个失败模式，每个模式至少 3 个 case。
@@ -245,7 +245,7 @@ Output JSON:
 
 ### Step 4: Skill Generation
 
-GPT-4o 生成新 skill：
+LLM 生成新 skill（model 由 config.judge_model 控制）：
 
 ```
 System: 根据失败模式和成功案例，改进 Planner skill。
@@ -288,11 +288,11 @@ score = 0.5 * issues_found_rate + 0.5 * suggestion_quality_score
 ```
 
 - **pytest_pass_rate**: 自动跑 pytest，passed / total
-- **code_quality_score**: GPT-4o 评分 1-5，归一化 `(score - 1) / 4` 到 0-1
+- **code_quality_score**: LLM 评分 1-5，归一化 `(score - 1) / 4` 到 0-1
 - **issues_found_rate**: 命中了几个预设问题 / 预设问题总数
-- **suggestion_quality_score**: GPT-4o 评分 1-5，归一化 `(score - 1) / 4` 到 0-1
+- **suggestion_quality_score**: LLM 评分 1-5，归一化 `(score - 1) / 4` 到 0-1
 
-LLM-as-judge 使用独立于 agent 的 GPT-4o 实例。
+LLM-as-judge 使用独立于 agent 的 LLM 实例（model 由 config.judge_model 配置，默认 qwen3-max）。
 
 ---
 
@@ -302,31 +302,38 @@ LLM-as-judge 使用独立于 agent 的 GPT-4o 实例。
 AgentForge/
 ├── agentforge/
 │   ├── __init__.py
+│   ├── config.py               # 配置、环境变量、路径
+│   ├── types.py                # 共享 dataclass
+│   ├── skill_loader.py         # 加载/解析 skill YAML
+│   ├── task_loader.py          # 加载 task 目录、解析 eval.yaml
+│   ├── llm_utils.py            # LLM 响应格式适配（处理非标准 API 网关）
 │   ├── runtime/
-│   │   ├── agent.py          # DeepAgent graph 组装
-│   │   ├── planner.py        # Planner node
-│   │   ├── coder.py          # Coder node + tools
-│   │   └── tester.py         # Tester node
+│   │   ├── agent.py            # 顺序 pipeline 组装
+│   │   ├── planner.py          # Planner node
+│   │   ├── coder.py            # Coder node
+│   │   ├── tester.py           # Tester node
+│   │   └── tools.py            # Coder 工具定义 + 实现
 │   ├── trajectory/
-│   │   └── recorder.py       # Callback → JSONL
+│   │   └── recorder.py         # TrajectoryRecorder + JSONL 读写
 │   ├── evaluation/
-│   │   └── scorer.py         # pytest + LLM-as-judge
+│   │   └── scorer.py           # pytest + LLM-as-judge
 │   ├── gepa/
-│   │   ├── reflection.py     # Step 2
-│   │   ├── pattern_mining.py # Step 3
-│   │   ├── skill_gen.py      # Step 4
-│   │   └── validator.py      # Step 5
+│   │   ├── pipeline.py         # GEPA 编排器
+│   │   ├── reflection.py       # Step 2
+│   │   ├── pattern_mining.py   # Step 3
+│   │   ├── skill_gen.py        # Step 4
+│   │   └── validator.py        # Step 5
 │   └── cli.py
 ├── skills/
 │   ├── planner.v1.yaml
 │   ├── planner.v2.yaml
 │   ├── coder.yaml
 │   └── tester.yaml
-├── tasks/                    # 25 个任务
-├── data/                     # 运行产物 (gitignore)
+├── tasks/                      # 25 个任务
+├── data/                       # 运行产物 (gitignore)
 │   ├── trajectories/
 │   └── results/
-├── tests/                    # AgentForge 自身测试
+├── tests/                      # AgentForge 自身测试
 ├── pyproject.toml
 └── CLAUDE.md
 ```
@@ -337,9 +344,9 @@ AgentForge/
 
 | Layer | Choice | Reason |
 |-------|--------|--------|
-| Agent framework | DeepAgents + LangGraph | From design doc |
-| Agent LLM | GPT-4o | User choice |
-| GEPA/Scoring LLM | GPT-4o (separate instance) | Logical isolation from agent |
+| Agent framework | 自建 async pipeline（LangGraph 依赖已声明但未使用） | 简化 MVP |
+| Agent LLM | OpenAI-compatible API（默认 qwen3-coder-next） | 通过 OPENAI_BASE_URL 灵活切换 |
+| GEPA/Scoring LLM | OpenAI-compatible API（默认 qwen3-max，独立实例） | 与 agent 逻辑隔离 |
 | Storage | JSONL + YAML | Zero deps, human readable |
 | CLI | typer | Lightweight |
 | Concurrency | asyncio | Tasks are independent |
@@ -350,7 +357,7 @@ AgentForge/
 
 | Phase | Content | Time | Acceptance Criteria |
 |-------|---------|------|---------------------|
-| 1 | Agent Runtime: DeepAgent graph + 5 tasks + basic scorer | Week 1-2 | `agentforge run` completes 5 tasks |
+| 1 | Agent Runtime: agent graph + 5 tasks + basic scorer | Week 1-2 | `agentforge run` completes 5 tasks |
 | 2 | Trajectory Recorder + full 25-task set + mixed scoring | Week 3-4 | 25 trajectories recorded, v1 baseline score |
 | 3 | GEPA Pipeline: Reflection → Pattern Mining → Skill Gen → Validate | Week 5-7 | `agentforge optimize` produces v2, visible score delta |
 | 4 | Multi-round GEPA iteration + tuning | Week 8 | Answer: does GEPA make Planner consistently better? |
@@ -360,7 +367,7 @@ AgentForge/
 
 ## 10. Key Risks
 
-1. **GEPA 产出无效改进**：GPT-4o 生成的 skill 可能和 v1 一样差甚至更差。缓解：Accept/Reject gate 能拦住退化；如果拦不住则人工介入分析 reflection 质量。
-2. **LLM-as-judge 不可靠**：GPT-4o 对代码质量的评分可能不稳定。缓解：pytest 权重 0.6 是客观的；如果 quality 评分方差过大，改为只靠 pytest + 规则检查。
+1. **GEPA 产出无效改进**：LLM 生成的 skill 可能和 v1 一样差甚至更差。缓解：Accept/Reject gate 能拦住退化；如果拦不住则人工介入分析 reflection 质量。
+2. **LLM-as-judge 不可靠**：LLM 对代码质量的评分可能不稳定。缓解：pytest 权重 0.6 是客观的；如果 quality 评分方差过大，改为只靠 pytest + 规则检查。
 3. **25 个任务不够统计显著**：缓解：这就是 MVP 的固有限制。如果效果接近但不够显著，可以增加任务量或者把 bootstrap CI 写入 validator。
-4. **DeepAgents API 变化**：缓解：锁版本，MVP 阶段不追求向前兼容。
+4. **模型 API 兼容性**：通过 OPENAI_BASE_URL 接入的第三方网关可能返回非标准格式。缓解：llm_utils.py 已处理 delta/message 两种格式差异。
