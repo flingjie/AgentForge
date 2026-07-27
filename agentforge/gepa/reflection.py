@@ -2,7 +2,6 @@ import json
 import random
 from openai import AsyncOpenAI
 from agentforge.types import Reflection
-from agentforge.task_loader import load_task
 
 REFLECTION_PROMPT = """You are an agent behavior analyst. Analyze why a Planner's plan
 led to task failure.
@@ -61,7 +60,17 @@ Why did this plan fail?"""
             response_format={"type": "json_object"},
         )
 
-        result = json.loads(resp.choices[0].message.content)
+        content = resp.choices[0].message.content
+        try:
+            result = json.loads(content)
+        except (json.JSONDecodeError, KeyError):
+            return Reflection(
+                task_id=task_id,
+                root_cause=f"Failed to parse LLM response",
+                category="too_vague",
+                which_rule_violated=None,
+                suggested_fix="Re-run analysis with clearer prompt",
+            )
 
         return Reflection(
             task_id=task_id,

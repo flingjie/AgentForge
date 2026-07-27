@@ -1,7 +1,7 @@
 import yaml
 from openai import AsyncOpenAI
 from agentforge.types import Skill, Pattern
-from agentforge.skill_loader import load_skill, save_skill
+from agentforge.skill_loader import save_skill
 
 SKILL_GEN_PROMPT = """You are a skill engineer. Improve a Planner agent's skill based on
 identified failure patterns and examples of successful trajectories.
