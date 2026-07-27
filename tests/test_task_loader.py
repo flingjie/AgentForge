@@ -1,8 +1,6 @@
 import tempfile
-import os
 from pathlib import Path
 from agentforge.task_loader import load_task, load_all_tasks
-from agentforge.types import Task, EvalConfig
 
 
 def make_task_dir(base: str, slug: str, task_id: str, eval_yaml: str):
