@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import typer
 from agentforge.config import Config
+from agentforge.gepa.pipeline import OptimizationPipeline
 from agentforge.runtime.agent import AgentGraph
 from agentforge.evaluation.scorer import Scorer
 from agentforge.task_loader import load_all_tasks
@@ -83,9 +84,30 @@ def run(
     typer.echo(f"Summary: {passed}/{len(tasks)} passed, avg={scores_data['avg_score']:.2f}")
 
 @app.command()
-def optimize():
-    """Run GEPA optimization pipeline."""
-    typer.echo("Not yet implemented. Coming in Phase 3.")
+def optimize(
+    trajectories: str = typer.Option(..., "--trajectories", help="Path to trajectories JSONL file"),
+    planner: str = typer.Option("skills/planner.v1.yaml", "--planner", "-p", help="Path to current planner skill"),
+):
+    """Run GEPA optimization pipeline on failed trajectories."""
+    config = Config()
+    if not config.openai_api_key:
+        typer.echo("Error: OPENAI_API_KEY not set", err=True)
+        raise typer.Exit(1)
+
+    config.ensure_dirs()
+    pipeline = OptimizationPipeline(config)
+
+    typer.echo("=" * 60)
+    typer.echo("GEPA Optimization Pipeline")
+    typer.echo("=" * 60)
+
+    result = asyncio.run(pipeline.run(trajectories, planner))
+
+    typer.echo("\n" + "=" * 60)
+    typer.echo(f"Status: {result['status'].upper()}")
+    if result["status"] in ("accepted", "rejected"):
+        typer.echo(f"  Score: {result['old_score']:.2f} → {result['new_score']:.2f}")
+    typer.echo(f"  {result['reason']}")
 
 @app.command()
 def compare():
