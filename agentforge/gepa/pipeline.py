@@ -14,7 +14,10 @@ from agentforge.task_loader import load_all_tasks
 class OptimizationPipeline:
     def __init__(self, config: Config):
         self.config = config
-        self.judge = AsyncOpenAI(api_key=config.openai_api_key)
+        kwargs = {"api_key": config.openai_api_key}
+        if config.openai_base_url:
+            kwargs["base_url"] = config.openai_base_url
+        self.judge = AsyncOpenAI(**kwargs)
         self.reflection = ReflectionEngine(self.judge, str(config.tasks_dir), model=config.judge_model)
         self.pattern_miner = PatternMiner(self.judge, model=config.judge_model)
         self.skill_gen = SkillGenerator(self.judge, model=config.judge_model)
@@ -66,7 +69,6 @@ class OptimizationPipeline:
         tasks = load_all_tasks(str(self.config.tasks_dir))
         traj_out = str(self.config.trajectories_dir / f"{new_version}_trajectories.jsonl")
         recorder = TrajectoryRecorder(traj_out)
-        agent_client = AsyncOpenAI(api_key=self.config.openai_api_key)
         graph = AgentGraph(self.config, new_skill_path)
         scorer = Scorer(judge_client=self.judge)
 

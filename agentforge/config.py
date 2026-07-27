@@ -7,6 +7,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 class Config:
     def __init__(self):
         self.openai_api_key = os.environ.get("OPENAI_API_KEY", "")
+        self.openai_base_url = os.environ.get("OPENAI_BASE_URL", None)
         self.skills_dir = PROJECT_ROOT / "skills"
         self.tasks_dir = PROJECT_ROOT / "tasks"
         self.data_dir = PROJECT_ROOT / "data"
