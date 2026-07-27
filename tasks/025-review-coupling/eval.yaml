@@ -1,0 +1,4 @@
+type: review
+scoring:
+  issues_found: 0.5
+  suggestion_quality: 0.5

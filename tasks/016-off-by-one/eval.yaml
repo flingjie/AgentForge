@@ -1,0 +1,4 @@
+type: bugfix
+scoring:
+  pytest: 0.6
+  code_quality: 0.4
