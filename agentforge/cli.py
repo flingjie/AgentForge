@@ -87,6 +87,7 @@ def run(
 def optimize(
     trajectories: str = typer.Option(..., "--trajectories", help="Path to trajectories JSONL file"),
     planner: str = typer.Option("skills/planner.v1.yaml", "--planner", "-p", help="Path to current planner skill"),
+    rounds: int = typer.Option(1, "--rounds", "-n", help="Number of GEPA rounds to run"),
 ):
     """Run GEPA optimization pipeline on failed trajectories."""
     config = Config()
@@ -95,24 +96,78 @@ def optimize(
         raise typer.Exit(1)
 
     config.ensure_dirs()
-    pipeline = OptimizationPipeline(config)
 
-    typer.echo("=" * 60)
-    typer.echo("GEPA Optimization Pipeline")
-    typer.echo("=" * 60)
+    current_planner = planner
+    current_trajectories = trajectories
 
-    result = asyncio.run(pipeline.run(trajectories, planner))
+    for r in range(1, rounds + 1):
+        pipeline = OptimizationPipeline(config)
 
-    typer.echo("\n" + "=" * 60)
-    typer.echo(f"Status: {result['status'].upper()}")
-    if result["status"] in ("accepted", "rejected"):
-        typer.echo(f"  Score: {result['old_score']:.2f} → {result['new_score']:.2f}")
-    typer.echo(f"  {result['reason']}")
+        typer.echo("=" * 60)
+        typer.echo(f"GEPA Optimization Pipeline - Round {r}/{rounds}")
+        typer.echo("=" * 60)
+
+        result = asyncio.run(pipeline.run(current_trajectories, current_planner))
+
+        typer.echo("\n" + "=" * 60)
+        typer.echo(f"Round {r} Status: {result['status'].upper()}")
+        if result["status"] in ("accepted", "rejected"):
+            typer.echo(f"  Score: {result['old_score']:.2f} -> {result['new_score']:.2f}")
+        typer.echo(f"  {result['reason']}")
+
+        # Prepare next round with output of this round
+        if result["status"] in ("accepted", "rejected") and "new_skill_path" in result:
+            current_planner = result["new_skill_path"]
+            new_version = Path(current_planner).stem
+            current_trajectories = str(config.trajectories_dir / f"{new_version}_trajectories.jsonl")
+        else:
+            typer.echo("Pipeline skipped or no improvement -- stopping multi-round loop.")
+            break
 
 @app.command()
-def compare():
-    """Compare two agent version results."""
-    typer.echo("Not yet implemented. Coming in Phase 3.")
+def compare(
+    v1: str = typer.Option(..., "--v1", help="Path to v1 scores JSON"),
+    v2: str = typer.Option(..., "--v2", help="Path to v2 scores JSON"),
+):
+    """Compare scores between two agent versions."""
+    with open(v1) as f:
+        data1 = json.load(f)
+    with open(v2) as f:
+        data2 = json.load(f)
+
+    avg1 = data1.get("avg_score", 0)
+    avg2 = data2.get("avg_score", 0)
+    delta = avg2 - avg1
+
+    typer.echo(f"{data1.get('agent_version', 'v1')}: {avg1:.3f}")
+    typer.echo(f"{data2.get('agent_version', 'v2')}: {avg2:.3f}")
+    typer.echo(f"Delta: {delta:+.3f}")
+
+    # Per-task comparison
+    r1 = {r["task_id"]: r.get("score", {}).get("total", 0) for r in data1.get("results", [])}
+    r2 = {r["task_id"]: r.get("score", {}).get("total", 0) for r in data2.get("results", [])}
+
+    improved = []
+    regressed = []
+
+    for tid in sorted(set(list(r1.keys()) + list(r2.keys()))):
+        s1 = r1.get(tid, 0)
+        s2 = r2.get(tid, 0)
+        d = s2 - s1
+        if d > 0.1:
+            improved.append((tid, s1, s2, d))
+        elif d < -0.1:
+            regressed.append((tid, s1, s2, d))
+
+    if improved:
+        typer.echo(f"\nImproved ({len(improved)}):")
+        for tid, s1, s2, d in improved:
+            typer.echo(f"  {tid}: {s1:.2f} -> {s2:.2f} (+{d:.2f})")
+
+    if regressed:
+        typer.echo(f"\nRegressed ({len(regressed)}):")
+        for tid, s1, s2, d in regressed:
+            typer.echo(f"  {tid}: {s1:.2f} -> {s2:.2f} ({d:.2f})")
 
 if __name__ == "__main__":
     app()
