@@ -38,7 +38,7 @@ def run(
     traj_path = trajectories or str(config.trajectories_dir / f"{agent_version}_trajectories.jsonl")
     recorder = TrajectoryRecorder(traj_path)
 
-    graph = AgentGraph(config, planner, recorder=recorder)
+    graph = AgentGraph(config, planner)  # No recorder — we record after scoring
     scorer = Scorer()
 
     async def run_all():
@@ -49,7 +49,7 @@ def run(
                 state = await graph.run(task, agent_version=agent_version)
                 score = scorer.score(task, code_dir=task.code_dir)
                 state["score"] = score
-                # Re-record with score after scoring
+                # Record trajectory with score
                 recorder.record(state, task, agent_version)
                 results.append({
                     "task_id": task.id,

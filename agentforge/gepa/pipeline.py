@@ -70,7 +70,7 @@ class OptimizationPipeline:
         traj_out = str(self.config.trajectories_dir / f"{new_version}_trajectories.jsonl")
         recorder = TrajectoryRecorder(traj_out)
         graph = AgentGraph(self.config, new_skill_path)
-        scorer = Scorer(judge_client=self.judge)
+        scorer = Scorer(judge_client=self.judge, judge_model=config.judge_model)
 
         new_results = []
         for i, task in enumerate(tasks):

@@ -2,6 +2,7 @@ import yaml
 from openai import AsyncOpenAI
 from agentforge.types import Skill, Pattern
 from agentforge.skill_loader import save_skill
+from agentforge.llm_utils import get_content
 
 SKILL_GEN_PROMPT = """You are a skill engineer. Improve a Planner agent's skill based on
 identified failure patterns and examples of successful trajectories.
@@ -87,7 +88,7 @@ Generate the improved skill YAML:"""}
             ],
         )
 
-        content = resp.choices[0].message.content
+        content = get_content(resp)
         # Extract YAML from response (it may be wrapped in ```yaml blocks)
         if "```yaml" in content:
             content = content.split("```yaml")[1].split("```")[0]

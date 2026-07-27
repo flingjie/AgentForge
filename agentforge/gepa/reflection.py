@@ -2,6 +2,7 @@ import json
 import random
 from openai import AsyncOpenAI
 from agentforge.types import Reflection
+from agentforge.llm_utils import get_content
 
 REFLECTION_PROMPT = """You are an agent behavior analyst. Analyze why a Planner's plan
 led to task failure.
@@ -60,7 +61,7 @@ Why did this plan fail?"""
             response_format={"type": "json_object"},
         )
 
-        content = resp.choices[0].message.content
+        content = get_content(resp)
         try:
             result = json.loads(content)
         except (json.JSONDecodeError, KeyError):

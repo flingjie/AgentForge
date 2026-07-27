@@ -5,6 +5,7 @@ from openai import AsyncOpenAI
 from agentforge.runtime.tools import TOOL_DEFINITIONS, TOOL_MAP, ToolError
 from agentforge.types import CoderStep
 from agentforge.skill_loader import load_skill
+from agentforge.llm_utils import get_message
 
 
 class CoderNode:
@@ -39,7 +40,7 @@ class CoderNode:
                 tools=TOOL_DEFINITIONS,
                 tool_choice="auto",
             )
-            msg = resp.choices[0].message
+            msg = get_message(resp)
             total_tokens += resp.usage.total_tokens if resp.usage else 0
 
             if msg.content:
@@ -56,11 +57,15 @@ class CoderNode:
                     if tool_name == "run_shell":
                         result = TOOL_MAP[tool_name](tool_args["command"], cwd=code_dir)
                     elif tool_name == "write_file":
-                        resolved_path = f"{code_dir}/{tool_args['path']}"
-                        result = TOOL_MAP[tool_name](resolved_path, tool_args["content"])
+                        path = tool_args["path"]
+                        if not path.startswith("/"):
+                            path = f"{code_dir}/{path}"
+                        result = TOOL_MAP[tool_name](path, tool_args["content"])
                     elif tool_name == "read_file":
-                        resolved_path = f"{code_dir}/{tool_args['path']}"
-                        result = TOOL_MAP[tool_name](resolved_path)
+                        path = tool_args["path"]
+                        if not path.startswith("/"):
+                            path = f"{code_dir}/{path}"
+                        result = TOOL_MAP[tool_name](path)
                     else:
                         result = f"Unknown tool: {tool_name}"
                 except ToolError as e:

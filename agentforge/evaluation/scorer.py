@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from openai import AsyncOpenAI
 from agentforge.types import Score
+from agentforge.llm_utils import get_content
 
 QUALITY_PROMPT = """Rate the code quality of the implementation on a scale of 1-5.
 Consider: readability, correct error handling, appropriate naming, minimal changes.
@@ -21,8 +22,9 @@ Rate the review on:
 Output ONLY JSON: {{"issues_found": <int>, "suggestion_quality": <int 1-5>, "reasoning": "<one sentence>"}}"""
 
 class Scorer:
-    def __init__(self, judge_client: AsyncOpenAI | None = None):
+    def __init__(self, judge_client: AsyncOpenAI | None = None, judge_model: str = "qwen3-max"):
         self.judge = judge_client
+        self.judge_model = judge_model
 
     def score(self, task, code_dir: str | None = None) -> Score:
         tests_dir = task.tests_dir
@@ -71,14 +73,14 @@ class Scorer:
 
             if code_snippets:
                 resp = await self.judge.chat.completions.create(
-                    model="gpt-4o",
+                    model=self.judge_model,
                     messages=[
                         {"role": "system", "content": QUALITY_PROMPT},
                         {"role": "user", "content": f"Code to evaluate:\n\n{chr(10).join(code_snippets)}"}
                     ],
                     response_format={"type": "json_object"},
                 )
-                judge_result = json.loads(resp.choices[0].message.content)
+                judge_result = json.loads(get_content(resp))
                 quality_score = (judge_result["score"] - 1) / 4  # normalize 1-5 → 0-1
                 quality_weight = task.eval_config.scoring.get("code_quality", 0.4)
                 pytest_weight = task.eval_config.scoring.get("pytest", 0.6)
