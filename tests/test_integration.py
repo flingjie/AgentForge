@@ -37,7 +37,7 @@ async def test_agent_graph_runs_single_task():
 
 def test_all_tasks_load():
     tasks = load_all_tasks("tasks")
-    assert len(tasks) == 5
+    assert len(tasks) == 25
     types = {t.eval_config.type for t in tasks}
     assert "implementation" in types
     assert "bugfix" in types or "review" in types
