@@ -3,17 +3,19 @@ from agentforge.runtime.planner import PlannerNode
 from agentforge.runtime.coder import CoderNode
 from agentforge.runtime.tester import TesterNode
 from agentforge.config import Config
+from agentforge.trajectory.recorder import TrajectoryRecorder
 
 
 class AgentGraph:
-    def __init__(self, config: Config, planner_skill_path: str):
+    def __init__(self, config: Config, planner_skill_path: str, recorder: TrajectoryRecorder | None = None):
         self.config = config
+        self.recorder = recorder
         agent_client = AsyncOpenAI(api_key=config.openai_api_key)
         self.planner = PlannerNode(agent_client, planner_skill_path, model=config.agent_model)
         self.coder = CoderNode(agent_client, "skills/coder.yaml", model=config.agent_model)
         self.tester = TesterNode()
 
-    async def run(self, task) -> dict:
+    async def run(self, task, agent_version: str = "unknown") -> dict:
         state = {"task": task}
 
         # Step 1: Plan
@@ -24,5 +26,9 @@ class AgentGraph:
 
         # Step 3: Test
         state = await self.tester(state)
+
+        # Record trajectory if recorder is set
+        if self.recorder:
+            self.recorder.record(state, task, agent_version)
 
         return state
