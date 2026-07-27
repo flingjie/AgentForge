@@ -46,10 +46,10 @@ def run(
         for i, task in enumerate(tasks):
             typer.echo(f"[{i+1}/{len(tasks)}] {task.id}-{task.slug}...")
             try:
-                state = await graph.run(task, agent_version=agent_version)
+                state = await graph.run(task)
                 score = scorer.score(task, code_dir=task.code_dir)
                 state["score"] = score
-                # Record trajectory with score
+                # Record trajectory after scoring
                 recorder.record(state, task, agent_version)
                 results.append({
                     "task_id": task.id,

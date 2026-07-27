@@ -33,18 +33,26 @@ uv run pytest tests/test_tools.py -v  # single test file
 ## Architecture
 
 **Agent Graph:** Planner -> Coder -> Tester (three-node sequential pipeline)
+
 - Planner: reads task + skill, outputs a step-by-step plan. Only node optimized by GEPA.
-- Coder: executes the plan using tools (read_file, write_file, run_shell) via OpenAI function calling.
+- Coder: executes the plan using tools (read_file, write_file, run_shell) via OpenAI-compatible tool calling.
 - Tester: runs pytest, returns pass/fail.
 
+The agent pipeline is a hand-rolled sequential async runner (`AgentGraph.run()` calls planner → coder → tester in order). The LangGraph and DeepAgents dependencies are declared in pyproject.toml but not currently used in the runtime.
+
 **GEPA Pipeline:** Trajectories -> Reflection -> Pattern Mining -> Skill Generation -> Validation
-- Each step calls GPT-4o with structured JSON output.
+
+- Each step calls an LLM (configurable via `judge_model`) with structured JSON output.
 - Validation re-runs all tasks with the new skill and applies Accept/Reject criteria.
 
 **Key files:**
-- `agentforge/runtime/agent.py` -- graph assembly and run loop
+- `agentforge/runtime/agent.py` -- sequential pipeline assembly and run loop
 - `agentforge/runtime/tools.py` -- coder tool definitions + implementations
+- `agentforge/runtime/planner.py` -- planner node (creates plan from task + skill)
+- `agentforge/runtime/coder.py` -- coder node (executes plan with tool-calling loop)
+- `agentforge/runtime/tester.py` -- tester node (runs pytest in task code dir)
 - `agentforge/gepa/pipeline.py` -- full GEPA orchestrator
+- `agentforge/llm_utils.py` -- normalizes API responses for non-standard gateways that return `delta` instead of `message`
 - `agentforge/cli.py` -- typer CLI entry point
 - `skills/planner.v1.yaml` -- the skill being optimized (rules + examples)
 
@@ -52,4 +60,10 @@ uv run pytest tests/test_tools.py -v  # single test file
 
 ## Environment
 
-Requires `OPENAI_API_KEY` environment variable. All LLM calls use GPT-4o.
+Requires `OPENAI_API_KEY` environment variable. Optionally set `OPENAI_BASE_URL` for custom API endpoints (e.g., model gateways). A `.env` file in the project root is auto-loaded via python-dotenv.
+
+Default models (configured in `agentforge/config.py`):
+- Agent: `qwen3-coder-next`
+- Judge (scoring/GEPA): `qwen3-max`
+
+All LLM calls use the OpenAI-compatible SDK (`openai` Python package) with these models.
