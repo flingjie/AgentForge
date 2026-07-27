@@ -1,6 +1,4 @@
 import asyncio
-import json
-from pathlib import Path
 from openai import AsyncOpenAI
 from agentforge.config import Config
 from agentforge.gepa.reflection import ReflectionEngine
@@ -70,7 +68,6 @@ class OptimizationPipeline:
         recorder = TrajectoryRecorder(traj_out)
         agent_client = AsyncOpenAI(api_key=self.config.openai_api_key)
         graph = AgentGraph(self.config, new_skill_path)
-        graph.recorder = recorder
         scorer = Scorer(judge_client=self.judge)
 
         new_results = []
