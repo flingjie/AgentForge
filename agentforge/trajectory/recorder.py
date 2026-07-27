@@ -1,4 +1,6 @@
 import json
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from agentforge.types import Trajectory
@@ -54,8 +56,25 @@ class TrajectoryRecorder:
             },
         }
 
-        with open(self.output_path, "a") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        new_line = json.dumps(record, ensure_ascii=False) + "\n"
+
+        # Atomic write: read existing, append, write to temp, then atomically replace
+        existing = ""
+        if self.output_path.exists():
+            existing = self.output_path.read_text()
+
+        fd, tmp_path = tempfile.mkstemp(
+            dir=str(self.output_path.parent),
+            prefix="." + self.output_path.name + ".",
+        )
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(existing + new_line)
+            os.replace(tmp_path, self.output_path)
+        except Exception:
+            # Clean up temp file on failure
+            Path(tmp_path).unlink(missing_ok=True)
+            raise
 
         return trajectory
 

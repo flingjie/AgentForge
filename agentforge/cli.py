@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from pathlib import Path
 import typer
 from agentforge.config import Config
@@ -9,6 +10,12 @@ from agentforge.evaluation.scorer import Scorer
 from agentforge.task_loader import load_all_tasks
 from agentforge.trajectory.recorder import TrajectoryRecorder
 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(message)s",
+)
+logger = logging.getLogger("agentforge")
+
 app = typer.Typer()
 
 @app.command()
@@ -17,6 +24,7 @@ def run(
     tasks_dir: str = typer.Option("tasks", "--tasks", "-t"),
     output: str = typer.Option(None, "--output", "-o"),
     trajectories: str = typer.Option(None, "--trajectories", help="Path to save trajectories JSONL"),
+    concurrency: int = typer.Option(1, "--concurrency", "-c", help="Max concurrent task executions"),
 ):
     """Run agent on all tasks and print scores."""
     config = Config()
@@ -38,32 +46,46 @@ def run(
     traj_path = trajectories or str(config.trajectories_dir / f"{agent_version}_trajectories.jsonl")
     recorder = TrajectoryRecorder(traj_path)
 
-    graph = AgentGraph(config, planner)  # No recorder — we record after scoring
+    graph = AgentGraph(config, planner)
     scorer = Scorer()
 
-    async def run_all():
-        results = []
-        for i, task in enumerate(tasks):
-            typer.echo(f"[{i+1}/{len(tasks)}] {task.id}-{task.slug}...")
+    sem = asyncio.Semaphore(concurrency)
+    rec_lock = asyncio.Lock()
+    total_tokens = 0
+    tok_lock = asyncio.Lock()
+
+    async def run_one(task, index: int):
+        nonlocal total_tokens
+        async with sem:
+            typer.echo(f"[{index+1}/{len(tasks)}] {task.id}-{task.slug}...")
             try:
                 state = await graph.run(task)
                 score = scorer.score(task, code_dir=task.code_dir)
                 state["score"] = score
-                # Record trajectory after scoring
-                recorder.record(state, task, agent_version)
-                results.append({
+                # Thread-safe recording + token accumulation
+                task_tokens = state.get("coder_token_usage", 0) + (
+                    state.get("planner_output").token_usage if state.get("planner_output") else 0
+                )
+                async with rec_lock:
+                    recorder.record(state, task, agent_version)
+                async with tok_lock:
+                    total_tokens += task_tokens
+                result = {
                     "task_id": task.id,
                     "slug": task.slug,
                     "plan": state.get("plan", ""),
                     "tester_result": state.get("tester_output").result if state.get("tester_output") else "unknown",
                     "score": {"total": score.total, "pytest": score.pytest},
-                })
+                }
                 status = "PASS" if score.total > 0.5 else "FAIL"
-                typer.echo(f"  {status} (score: {score.total:.2f})")
+                typer.echo(f"  {task.id}-{task.slug}: {status} (score: {score.total:.2f})")
+                return result
             except Exception as e:
-                typer.echo(f"  ERROR: {e}")
-                results.append({"task_id": task.id, "slug": task.slug, "error": str(e)})
-        return results
+                typer.echo(f"  {task.id}-{task.slug}: ERROR: {e}")
+                return {"task_id": task.id, "slug": task.slug, "error": str(e)}
+
+    async def run_all():
+        return await asyncio.gather(*[run_one(t, i) for i, t in enumerate(tasks)])
 
     results = asyncio.run(run_all())
 
@@ -82,6 +104,7 @@ def run(
 
     passed = sum(1 for r in results if r.get("score", {}).get("total", 0) > 0.5)
     typer.echo(f"Summary: {passed}/{len(tasks)} passed, avg={scores_data['avg_score']:.2f}")
+    typer.echo(f"Tokens: {total_tokens:,} total across {len(tasks)} tasks")
 
 @app.command()
 def optimize(

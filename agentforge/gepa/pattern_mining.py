@@ -1,7 +1,7 @@
 import json
 from openai import AsyncOpenAI
 from agentforge.types import Reflection, Pattern
-from agentforge.llm_utils import get_content
+from agentforge.llm_utils import call_llm, get_content
 
 PATTERN_MINING_PROMPT = """You are analyzing multiple agent failure reflections to find common patterns.
 
@@ -37,7 +37,7 @@ class PatternMiner:
             for r in reflections
         )
 
-        resp = await self.client.chat.completions.create(
+        resp = await call_llm(self.client,
             model=self.model,
             messages=[
                 {"role": "system", "content": PATTERN_MINING_PROMPT},
