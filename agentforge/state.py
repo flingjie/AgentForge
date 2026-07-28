@@ -8,7 +8,9 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-STATE_DIR = Path("data/state")
+from agentforge.config import PROJECT_ROOT
+
+STATE_DIR = PROJECT_ROOT / "data" / "state"
 MAX_FAILURE_ENTRIES = 5
 
 

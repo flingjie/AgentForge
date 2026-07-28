@@ -76,10 +76,11 @@ class PlannerNode:
             plan=plan,
             token_usage=token_usage,
         )
+        referenced_rules = self._parse_rule_references(plan)
         state["rule_coverage"] = {
             "total_rules": len(self.skill.rules),
-            "referenced": sorted(self._parse_rule_references(plan)),
-            "coverage_pct": len(self._parse_rule_references(plan)) / max(len(self.skill.rules), 1),
+            "referenced": sorted(referenced_rules),
+            "coverage_pct": len(referenced_rules) / max(len(self.skill.rules), 1),
         }
         return state
 
@@ -125,6 +126,6 @@ class PlannerNode:
         """Extract all rule numbers referenced in a plan. Returns set of ints."""
         refs = set()
         for match in re.finditer(r"\[R#(\d+(?:,\s*#\d+)*)\]", plan):
-            for num in re.findall(r"#(\d+)", match.group(1)):
+            for num in re.findall(r"\d+", match.group(1)):
                 refs.add(int(num))
         return refs
