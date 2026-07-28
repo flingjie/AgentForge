@@ -40,6 +40,7 @@ class PlannerNode:
                 f"{self.skill.system_prompt}\n\n"
                 f"## Rules\n{rules_text}"
                 f"{examples_text}"
+                f"{state.get('failure_hint', '')}"
             )},
             {"role": "user", "content": (
                 f"## Task\n{problem_text}\n\n"
@@ -75,10 +76,16 @@ class PlannerNode:
             plan=plan,
             token_usage=token_usage,
         )
+        referenced_rules = self._parse_rule_references(plan)
+        state["rule_coverage"] = {
+            "total_rules": len(self.skill.rules),
+            "referenced": sorted(referenced_rules),
+            "coverage_pct": len(referenced_rules) / max(len(self.skill.rules), 1),
+        }
         return state
 
     def _validate_plan(self, plan: str) -> list[str]:
-        """Validate that the plan contains actionable numbered steps. Returns list of errors."""
+        """Validate that the plan contains actionable numbered steps with rule references."""
         errors = []
 
         if not plan or not plan.strip():
@@ -89,14 +96,36 @@ class PlannerNode:
         numbered = [l for l in lines if re.match(r"^\d+[\.\)]\s", l)]
 
         if not numbered:
-            errors.append("No numbered steps found (expected lines like '1. Do X')")
+            errors.append("No numbered steps found (expected lines like '1. Do X [R#1, #3]')")
         elif len(numbered) < 2:
             errors.append(f"Only {len(numbered)} numbered step(s) found (need at least 2)")
 
-        # Check for reasonable step descriptions (not too short)
+        # Check for rule references in each step
         for i, step in enumerate(numbered):
             text = re.sub(r"^\d+[\.\)]\s*", "", step).strip()
             if len(text) < 10:
                 errors.append(f"Step {i+1} is too vague: '{text[:50]}'")
 
+            # Each step must reference at least one rule: [R#n] or [R#n, #m, ...]
+            if not re.search(r"\[R#\d+(?:,\s*#\d+)*\]", text):
+                errors.append(f"Step {i+1} missing rule reference (e.g. '[R#1, #3]')")
+
+        # Check overall: are all rules referenced at least once?
+        total_rules = len(self.skill.rules)
+        all_rules = set(range(1, total_rules + 1))
+        referenced = self._parse_rule_references(plan)
+        if referenced:
+            uncovered = all_rules - referenced
+            if uncovered:
+                labels = [f"#{r}" for r in sorted(uncovered)]
+                errors.append(f"Rules not referenced: {', '.join(labels)}")
+
         return errors
+
+    def _parse_rule_references(self, plan: str) -> set[int]:
+        """Extract all rule numbers referenced in a plan. Returns set of ints."""
+        refs = set()
+        for match in re.finditer(r"\[R#(\d+(?:,\s*#\d+)*)\]", plan):
+            for num in re.findall(r"\d+", match.group(1)):
+                refs.add(int(num))
+        return refs

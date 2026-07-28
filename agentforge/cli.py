@@ -25,6 +25,7 @@ def run(
     output: str = typer.Option(None, "--output", "-o"),
     trajectories: str = typer.Option(None, "--trajectories", help="Path to save trajectories JSONL"),
     concurrency: int = typer.Option(1, "--concurrency", "-c", help="Max concurrent task executions"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Plan only — skip code execution and testing"),
 ):
     """Run agent on all tasks and print scores."""
     config = Config()
@@ -59,7 +60,28 @@ def run(
         async with sem:
             typer.echo(f"[{index+1}/{len(tasks)}] {task.id}-{task.slug}...")
             try:
-                state = await graph.run(task)
+                state = await graph.run(task, dry_run=dry_run)
+
+                if dry_run:
+                    plan = state.get("plan", "")
+                    rule_cov = state.get("rule_coverage", {})
+                    typer.echo(f"  Plan ({len(plan.split(chr(10)))} lines):")
+                    for line in plan.strip().split("\n")[:10]:
+                        typer.echo(f"    {line}")
+                    if len(plan.strip().split("\n")) > 10:
+                        typer.echo(f"    ... ({len(plan.strip().split(chr(10)))} lines total)")
+                    if rule_cov:
+                        covered = rule_cov.get("referenced", [])
+                        total = rule_cov.get("total_rules", 0)
+                        pct = rule_cov.get("coverage_pct", 0)
+                        typer.echo(f"  Rule coverage: {len(covered)}/{total} ({pct:.0%}) rules referenced")
+                    return {
+                        "task_id": task.id,
+                        "slug": task.slug,
+                        "plan": plan[:500],
+                        "rule_coverage": rule_cov,
+                    }
+
                 score = scorer.score(task, code_dir=task.code_dir)
                 state["score"] = score
                 # Thread-safe recording + token accumulation
@@ -88,6 +110,16 @@ def run(
         return await asyncio.gather(*[run_one(t, i) for i, t in enumerate(tasks)])
 
     results = asyncio.run(run_all())
+
+    if dry_run:
+        # Dry run: print plan summaries, no scoring
+        for r in results:
+            cov = r.get("rule_coverage", {})
+            if cov:
+                typer.echo(f"\n{r['task_id']}-{r['slug']}: {cov.get('coverage_pct', 0):.0%} rule coverage "
+                           f"({', '.join(f'#{n}' for n in cov.get('referenced', []))})")
+        typer.echo(f"\nDry run complete: {len(results)} plans generated")
+        return
 
     # Save scores
     scores_path = output or str(config.results_dir / f"{agent_version}_scores.json")
