@@ -1,3 +1,2 @@
 def greet(name: str) -> str:
-    # TODO: implement this function
-    pass
+    return f"Hello, {name}!"
