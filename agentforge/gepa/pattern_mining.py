@@ -21,12 +21,13 @@ Output ONLY a JSON object:
 }"""
 
 class PatternMiner:
-    def __init__(self, client: AsyncOpenAI, model: str = "gpt-4o"):
+    def __init__(self, client: AsyncOpenAI, model: str = "gpt-4o", min_cases: int = 3):
         self.client = client
         self.model = model
+        self.min_cases = min_cases
 
     async def mine(self, reflections: list[Reflection]) -> list[Pattern]:
-        if len(reflections) < 3:
+        if len(reflections) < self.min_cases:
             return []
 
         reflections_text = "\n\n".join(
@@ -50,7 +51,7 @@ class PatternMiner:
 
         patterns = []
         for p in result.get("patterns", []):
-            if p.get("frequency", 0) >= 3:
+            if p.get("frequency", 0) >= self.min_cases:
                 patterns.append(Pattern(
                     name=p["name"],
                     frequency=p["frequency"],

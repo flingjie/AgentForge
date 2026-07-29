@@ -18,6 +18,11 @@ class Config:
         self.agent_model = "qwen3-coder-next"
         self.judge_model = "qwen3-max"
         self.max_planner_rules = 8
+        self.max_coder_turns = 15
+        self.coder_max_tokens = 50000
+        self.gepa_max_reflection_samples = 15
+        self.gepa_min_failures = 3
+        self.gepa_min_pattern_cases = 3
 
     def ensure_dirs(self):
         for d in [self.trajectories_dir, self.results_dir]:

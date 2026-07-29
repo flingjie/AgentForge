@@ -18,8 +18,12 @@ class OptimizationPipeline:
     def __init__(self, config: Config):
         self.config = config
         self.judge = create_async_client(config.openai_api_key, config.openai_base_url)
-        self.reflection = ReflectionEngine(self.judge, str(config.tasks_dir), model=config.judge_model)
-        self.pattern_miner = PatternMiner(self.judge, model=config.judge_model)
+        self.reflection = ReflectionEngine(
+            self.judge, str(config.tasks_dir), model=config.judge_model,
+            max_samples=config.gepa_max_reflection_samples,
+            min_failures=config.gepa_min_failures,
+        )
+        self.pattern_miner = PatternMiner(self.judge, model=config.judge_model, min_cases=config.gepa_min_pattern_cases)
         self.skill_gen = SkillGenerator(self.judge, model=config.judge_model)
         self.validator = Validator()
 
@@ -64,7 +68,7 @@ class OptimizationPipeline:
         save_skill(new_skill, new_skill_path)
         logger.info(f"  Saved {new_skill_path} with {len(new_skill.rules)} rules")
 
-        # Step 5: Validate — re-run with new skill
+        # Step 5: Validate — selectively re-run affected tasks with new skill
         logger.info(f"Step 5: Validation — running agent with {new_version}...")
         tasks = load_all_tasks(str(self.config.tasks_dir))
         traj_out = str(self.config.trajectories_dir / f"{new_version}_trajectories.jsonl")
@@ -72,12 +76,32 @@ class OptimizationPipeline:
         graph = AgentGraph(self.config, new_skill_path)
         scorer = Scorer(judge_client=self.judge, judge_model=self.config.judge_model)
 
+        # Determine which tasks are affected by the identified patterns
+        affected_ids: set[str] = set()
+        for p in patterns:
+            affected_ids.update(p.affected_task_ids)
+
+        # Fall back to all tasks if affected set is too small for meaningful validation
+        MIN_VALIDATION_TASKS = 3
+        if len(affected_ids) >= MIN_VALIDATION_TASKS:
+            validation_tasks = [t for t in tasks if t.id in affected_ids]
+            logger.info(
+                f"  Selective validation: {len(validation_tasks)}/{len(tasks)} tasks "
+                f"(affected by patterns: {', '.join(sorted(affected_ids)[:5])}...)"
+            )
+        else:
+            validation_tasks = tasks
+            logger.info(
+                f"  Full validation: only {len(affected_ids)} affected tasks "
+                f"(need ≥{MIN_VALIDATION_TASKS}), running all {len(tasks)} tasks"
+            )
+
         new_results = []
         total_tokens = 0
-        for i, task in enumerate(tasks):
-            logger.info(f"  [{i+1}/{len(tasks)}] {task.id}-{task.slug}...")
+        for i, task in enumerate(validation_tasks):
+            logger.info(f"  [{i+1}/{len(validation_tasks)}] {task.id}-{task.slug}...")
             state = await graph.run(task)
-            score = await scorer.score_with_quality(task, code_dir=task.code_dir)
+            score = await scorer.score_with_quality(task, code_dir=task.code_dir, tester_output=state.get("tester_output"))
             state["score"] = score
             recorder.record(state, task, new_version)
             new_results.append({"task_id": task.id, "score": {"total": score.total}})
@@ -85,7 +109,13 @@ class OptimizationPipeline:
             total_tokens += task_tokens
             logger.info(f"    score: {score.total:.2f}")
 
-        logger.info(f"  Total tokens used: {total_tokens:,} across {len(tasks)} tasks")
+        # Carry forward old scores for tasks not re-run
+        rerun_ids = {r["task_id"] for r in new_results}
+        for old in old_results:
+            if old["task_id"] not in rerun_ids:
+                new_results.append(old)
+
+        logger.info(f"  Total tokens used: {total_tokens:,} across {len(validation_tasks)} tasks")
 
         # Validate
         result = self.validator.validate(old_results, new_results, old_version, new_version)

@@ -1,32 +1,32 @@
+import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 from agentforge.gepa.skill_gen import SkillGenerator
 from agentforge.types import Skill, Pattern
 
-SAMPLE_GENERATED_YAML = """name: planner
-version: 2
-system_prompt: |
-  You are a coding planner.
-rules:
-  - "Always read test files first"
-  - "Identify affected modules before editing"
-  - "Break work into small verifiable steps"
-  - "Reproduce bugs before fixing them"
-examples:
-  - task: "Add feature"
-    good_plan: |
-      1. Read tests
-      2. Read existing code
-      3. Implement
-    bad_plan: |
-      1. Write code
-"""
+SAMPLE_DIFF = json.dumps({
+    "version": 2,
+    "system_prompt_change": None,
+    "rule_changes": [
+        {
+            "action": "add",
+            "rule": "\"#3: Break work into small verifiable steps\"",
+            "reason": "Pattern shows plans are too coarse-grained"
+        },
+        {
+            "action": "add",
+            "rule": "\"#4: Reproduce bugs before fixing them\"",
+            "reason": "Pattern shows missing bug reproduction step"
+        }
+    ],
+    "example_changes": []
+})
 
 @pytest.mark.asyncio
 async def test_generate_skill():
     judge = AsyncMock()
     judge.chat.completions.create = AsyncMock(return_value=MagicMock(
-        choices=[MagicMock(message=MagicMock(content=SAMPLE_GENERATED_YAML))],
+        choices=[MagicMock(message=MagicMock(content=SAMPLE_DIFF))],
         usage=MagicMock(total_tokens=100),
     ))
 
@@ -34,7 +34,7 @@ async def test_generate_skill():
     current = Skill(
         name="planner", version=1,
         system_prompt="You are a planner.",
-        rules=["Read test files first", "Identify affected modules"],
+        rules=["\"#1: Read test files first\"", "\"#2: Identify affected modules\""],
         examples=[{"task": "Add feature", "good_plan": "1. Read\n2. Code", "bad_plan": "1. Code"}]
     )
     patterns = [
@@ -46,5 +46,7 @@ async def test_generate_skill():
 
     new_skill = await gen.generate(current, patterns, successes)
     assert new_skill.version == 2
-    assert len(new_skill.rules) == 4
-    assert "test files" in new_skill.rules[0].lower()
+    assert len(new_skill.rules) == 4  # 2 original + 2 added
+    # Rules should have been renumbered
+    assert new_skill.rules[0].startswith("\"#1:")
+    assert new_skill.rules[2].startswith("\"#3:")

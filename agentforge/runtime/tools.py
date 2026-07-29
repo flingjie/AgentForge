@@ -1,11 +1,17 @@
 import re
 import subprocess
+import time
 from pathlib import Path
 
 
 class ToolError(Exception):
     """Custom error raised when a tool operation fails."""
     pass
+
+
+# Retry configuration for read-after-write scenarios
+MAX_READ_RETRIES = 3
+READ_RETRY_DELAY = 0.1  # seconds
 
 
 MAX_OUTPUT_LENGTH = 2000
@@ -53,15 +59,23 @@ def read_file(path: str) -> str:
         The file contents, truncated to MAX_OUTPUT_LENGTH if necessary.
 
     Raises:
-        ToolError: If the file does not exist.
+        ToolError: If the file does not exist or cannot be read after retries.
     """
     p = Path(path)
-    if not p.exists():
-        raise ToolError(f"File not found: {path}")
-    content = p.read_text()
-    if len(content) > MAX_OUTPUT_LENGTH:
-        content = content[:MAX_OUTPUT_LENGTH] + f"\n... [truncated, {len(content)} total chars]"
-    return content
+    last_error = None
+    for attempt in range(MAX_READ_RETRIES):
+        try:
+            if not p.exists():
+                raise ToolError(f"File not found: {path}")
+            content = p.read_text()
+            if len(content) > MAX_OUTPUT_LENGTH:
+                content = content[:MAX_OUTPUT_LENGTH] + f"\n... [truncated, {len(content)} total chars]"
+            return content
+        except (OSError, PermissionError) as e:
+            last_error = e
+            if attempt < MAX_READ_RETRIES - 1:
+                time.sleep(READ_RETRY_DELAY)
+    raise ToolError(f"Cannot read file after {MAX_READ_RETRIES} attempts: {last_error}")
 
 
 def write_file(path: str, content: str) -> str:

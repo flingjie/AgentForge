@@ -27,41 +27,61 @@ class Scorer:
         self.judge = judge_client
         self.judge_model = judge_model
 
-    def score(self, task, code_dir: str | None = None) -> Score:
+    @staticmethod
+    def _parse_pytest_output(output: str) -> tuple[int, int]:
+        """Parse pytest -v output to count passed/failed tests.
+
+        Returns (passed, failed) tuple. If parsing fails, returns (0, 0).
+        """
+        clean = re.sub(r'\x1b\[[0-9;]*m', '', output)
+        passed = len(re.findall(r'::\S+\s+PASSED\s+\[', clean))
+        failed = len(re.findall(r'::\S+\s+FAILED\s+\[', clean))
+        return passed, failed
+
+    def score(self, task, code_dir: str | None = None, tester_output=None) -> Score:
+        """Score a task using pytest results.
+
+        If tester_output is provided (from a prior TesterNode run), parse its stdout
+        instead of re-running pytest. Falls back to running pytest when not available.
+        """
         tests_dir = task.tests_dir
         cwd = code_dir or task.code_dir
 
-        if not Path(tests_dir).exists() or not list(Path(tests_dir).iterdir()):
-            return Score(total=0.0, pytest=0.0)
-
-        try:
-            result = subprocess.run(
-                ["pytest", tests_dir, "-v", "--tb=line"],
-                cwd=cwd, capture_output=True, text=True, timeout=60,
-            )
-            output = result.stdout
-            # pytest may emit ANSI color codes, stripping them for reliable parsing.
-            # Also strip ANSI from stderr if present in combined output.
-            clean = re.sub(r'\x1b\[[0-9;]*m', '', output)
-            # pytest -v format: "path::test_name PASSED [ xx%]" or "path::test_name FAILED [ xx%]"
-            passed = len(re.findall(r'::\S+\s+PASSED\s+\[', clean))
-            failed = len(re.findall(r'::\S+\s+FAILED\s+\[', clean))
+        # Reuse tester output when available
+        if tester_output is not None and tester_output.stdout:
+            passed, failed = self._parse_pytest_output(tester_output.stdout)
             total_tests = passed + failed
             pytest_rate = passed / total_tests if total_tests > 0 else 0.0
+        else:
+            # Fall back to running pytest
+            if not Path(tests_dir).exists() or not list(Path(tests_dir).iterdir()):
+                return Score(total=0.0, pytest=0.0)
 
-            if task.eval_config.type in ("implementation", "bugfix"):
-                pytest_weight = task.eval_config.scoring.get("pytest", 0.6)
-                return Score(total=pytest_weight * pytest_rate, pytest=pytest_rate)
-            elif task.eval_config.type == "review":
-                return Score(total=0.0, issues_found=0.0, suggestion_quality=0.0)
-            return Score(total=pytest_rate, pytest=pytest_rate)
+            try:
+                result = subprocess.run(
+                    ["pytest", tests_dir, "-v", "--tb=line"],
+                    cwd=cwd, capture_output=True, text=True, timeout=60,
+                )
+                output = result.stdout
+                passed, failed = self._parse_pytest_output(output)
+                total_tests = passed + failed
+                pytest_rate = passed / total_tests if total_tests > 0 else 0.0
+            except subprocess.TimeoutExpired:
+                return Score(total=0.0, pytest=0.0)
 
-        except subprocess.TimeoutExpired:
-            return Score(total=0.0, pytest=0.0)
+        if task.eval_config.type in ("implementation", "bugfix"):
+            pytest_weight = task.eval_config.scoring.get("pytest", 0.6)
+            return Score(total=pytest_weight * pytest_rate, pytest=pytest_rate)
+        elif task.eval_config.type == "review":
+            return Score(total=0.0, issues_found=0.0, suggestion_quality=0.0)
+        return Score(total=pytest_rate, pytest=pytest_rate)
 
-    async def score_with_quality(self, task, code_dir: str | None = None) -> Score:
-        """Full scoring including LLM-as-judge for code quality."""
-        base_score = self.score(task, code_dir)
+    async def score_with_quality(self, task, code_dir: str | None = None, tester_output=None) -> Score:
+        """Full scoring including LLM-as-judge for code quality.
+
+        Accepts optional tester_output to avoid re-running pytest.
+        """
+        base_score = self.score(task, code_dir, tester_output=tester_output)
 
         if not self.judge:
             return base_score

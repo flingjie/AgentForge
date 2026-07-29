@@ -73,3 +73,39 @@ def failure_context(task_slug: str) -> str:
     for f in failures[-3:]:  # last 3 only
         lines.append(f"- [{f['timestamp'][:10]}] {f['reason']}")
     return "\n".join(lines)
+
+
+# --- Success Pattern Storage ---
+
+MAX_SUCCESS_ENTRIES = 10
+
+
+def save_success_pattern(task_slug: str, plan_summary: str, score: float):
+    """Store a successful plan pattern for future reference."""
+    ensure_state_dir()
+    state = load_state(task_slug)
+    state.setdefault("successes", []).append({
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "plan_summary": plan_summary[:500],
+        "score": score,
+    })
+    if len(state["successes"]) > MAX_SUCCESS_ENTRIES:
+        state["successes"] = state["successes"][-MAX_SUCCESS_ENTRIES:]
+    _state_path(task_slug).write_text(json.dumps(state, indent=2, ensure_ascii=False))
+
+
+def success_context(task_slug: str) -> str:
+    """Build a prompt fragment describing previous successes. Returns empty string if none."""
+    state = load_state(task_slug)
+    successes = state.get("successes", [])
+    if not successes:
+        return ""
+
+    best = max(successes, key=lambda s: s.get("score", 0))
+    lines = [
+        "\n## Previous Success for This Task",
+        "The following approach worked in a previous run. Follow a similar pattern:\n",
+        f"- Best score: {best['score']:.2f}",
+        f"- Approach: {best['plan_summary'][:300]}",
+    ]
+    return "\n".join(lines)

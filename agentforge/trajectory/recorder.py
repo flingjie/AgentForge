@@ -56,6 +56,11 @@ class TrajectoryRecorder:
             },
         }
 
+        # Include loop health metrics when available
+        metrics = state.get("metrics")
+        if metrics is not None:
+            record["metrics"] = metrics.to_dict()
+
         new_line = json.dumps(record, ensure_ascii=False) + "\n"
 
         # Atomic write: read existing, append, write to temp, then atomically replace

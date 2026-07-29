@@ -9,6 +9,7 @@ from agentforge.runtime.agent import AgentGraph
 from agentforge.evaluation.scorer import Scorer
 from agentforge.task_loader import load_all_tasks
 from agentforge.trajectory.recorder import TrajectoryRecorder
+from agentforge.metrics import MetricsCollector
 
 logging.basicConfig(
     level=logging.INFO,
@@ -54,6 +55,7 @@ def run(
     rec_lock = asyncio.Lock()
     total_tokens = 0
     tok_lock = asyncio.Lock()
+    collector = MetricsCollector()
 
     async def run_one(task, index: int):
         nonlocal total_tokens
@@ -82,7 +84,7 @@ def run(
                         "rule_coverage": rule_cov,
                     }
 
-                score = scorer.score(task, code_dir=task.code_dir)
+                score = scorer.score(task, code_dir=task.code_dir, tester_output=state.get("tester_output"))
                 state["score"] = score
                 # Thread-safe recording + token accumulation
                 task_tokens = state.get("coder_token_usage", 0) + (
@@ -92,6 +94,9 @@ def run(
                     recorder.record(state, task, agent_version)
                 async with tok_lock:
                     total_tokens += task_tokens
+                    metrics_obj = state.get("metrics")
+                    if metrics_obj:
+                        collector.add(metrics_obj)
                 result = {
                     "task_id": task.id,
                     "slug": task.slug,
@@ -137,6 +142,7 @@ def run(
     passed = sum(1 for r in results if r.get("score", {}).get("total", 0) > 0.5)
     typer.echo(f"Summary: {passed}/{len(tasks)} passed, avg={scores_data['avg_score']:.2f}")
     typer.echo(f"Tokens: {total_tokens:,} total across {len(tasks)} tasks")
+    typer.echo(f"\n{collector.format_summary()}")
 
 @app.command()
 def optimize(

@@ -1,8 +1,10 @@
 import json
-import random
+import logging
 from openai import AsyncOpenAI
 from agentforge.types import Reflection
 from agentforge.llm_utils import call_llm, get_content
+
+logger = logging.getLogger("agentforge")
 
 REFLECTION_PROMPT = """You are an agent behavior analyst. Analyze why a Planner's plan
 led to task failure.
@@ -21,13 +23,30 @@ Categories:
 - too_vague: Plan steps were too generic ("fix the bug")
 - over_scoped: Plan tried to do too much at once"""
 
+BATCH_CONTEXT_PROMPT = """You are analyzing a batch of agent failure summaries to identify
+common themes BEFORE individual analysis.
+
+Review the following failure summaries and identify the 2-3 most common issues.
+For each, note the dominant category and a one-line description.
+
+Output ONLY a JSON object:
+{
+  "common_themes": [
+    {"category": "<category>", "description": "<one line>", "count": <int>}
+  ],
+  "summary": "<one paragraph describing the overall pattern across all failures>"
+}"""
+
 class ReflectionEngine:
-    def __init__(self, client: AsyncOpenAI, tasks_dir: str, model: str = "gpt-4o"):
+    def __init__(self, client: AsyncOpenAI, tasks_dir: str, model: str = "gpt-4o",
+                 max_samples: int = 15, min_failures: int = 3):
         self.client = client
         self.tasks_dir = tasks_dir
         self.model = model
+        self.max_samples = max_samples
+        self.min_failures = min_failures
 
-    async def analyze(self, trajectory: dict) -> Reflection:
+    async def analyze(self, trajectory: dict, batch_context: str = "") -> Reflection:
         task_id = trajectory["task_id"]
         plan = trajectory.get("planner", {}).get("plan", "")
         coder_steps = trajectory.get("coder_steps", [])
@@ -40,7 +59,11 @@ class ReflectionEngine:
             for s in coder_steps
         )
 
-        user_msg = f"""Task ID: {task_id}
+        context_block = ""
+        if batch_context:
+            context_block = f"Context from analyzing all failures in this batch:\n{batch_context}\n\n"
+
+        user_msg = f"""{context_block}Task ID: {task_id}
 Planner's Plan:
 {plan}
 
@@ -81,19 +104,92 @@ Why did this plan fail?"""
             suggested_fix=result["suggested_fix"],
         )
 
-    async def analyze_failures(self, trajectories: list[dict], max_samples: int = 15) -> list[Reflection]:
-        """Analyze all failed trajectories. Cap at max_samples for cost control."""
+    def _stratified_sample(self, failures: list[dict]) -> list[dict]:
+        """Sample failures with stratification across severity buckets.
+
+        Buckets: severe [0, 0.2), moderate [0.2, 0.5).
+        Ensures representation from both severity levels.
+        """
+        severe = [t for t in failures if t.get("score", {}).get("total", 0) < 0.2]
+        moderate = [t for t in failures if 0.2 <= t.get("score", {}).get("total", 0) < 0.5]
+
+        half = self.max_samples // 2
+        # Take up to half from severe, remaining from moderate
+        sampled = []
+        taken_severe = min(len(severe), half)
+        sampled.extend(severe[:taken_severe])
+
+        remaining = self.max_samples - len(sampled)
+        sampled.extend(moderate[:remaining])
+
+        # Fill remaining slots with any unsampled failures
+        if len(sampled) < self.max_samples:
+            sampled_ids = {id(t) for t in sampled}
+            overflow = [t for t in failures if id(t) not in sampled_ids]
+            sampled.extend(overflow[:self.max_samples - len(sampled)])
+
+        return sampled
+
+    async def _build_batch_context(self, failures: list[dict]) -> str:
+        """Analyze a batch of failures to identify cross-trajectory themes."""
+        summaries = []
+        for t in failures[:20]:  # cap for prompt size
+            plan = t.get("planner", {}).get("plan", "")[:200]
+            score = t.get("score", {}).get("total", 0)
+            result = t.get("tester", {}).get("result", "unknown")
+            summaries.append(
+                f"Task {t['task_id']}: score={score:.2f}, result={result}\n"
+                f"  Plan: {plan[:150]}..."
+            )
+
+        resp = await call_llm(self.client,
+            model=self.model,
+            messages=[
+                {"role": "system", "content": BATCH_CONTEXT_PROMPT},
+                {"role": "user", "content": "Failures:\n\n" + "\n\n".join(summaries)}
+            ],
+            response_format={"type": "json_object"},
+        )
+
+        try:
+            result = json.loads(get_content(resp))
+            return result.get("summary", "")
+        except (json.JSONDecodeError, KeyError):
+            return ""
+
+    async def analyze_failures(self, trajectories: list[dict], max_samples: int | None = None) -> list[Reflection]:
+        """Analyze all failed trajectories with stratified sampling and batch context.
+
+        Args:
+            trajectories: List of trajectory dicts.
+            max_samples: Override the configured max_samples if provided.
+        """
         failures = [t for t in trajectories if t.get("score", {}).get("total", 0) < 0.5]
+        sample_limit = max_samples or self.max_samples
 
-        if len(failures) < 3:
-            return []  # Not enough failures to analyze
+        if len(failures) < self.min_failures:
+            logger.info(f"  Only {len(failures)} failures (need ≥{self.min_failures}), skipping reflection")
+            return []
 
-        if len(failures) > max_samples:
-            failures = random.sample(failures, max_samples)
+        # Stratified sampling
+        if len(failures) > sample_limit:
+            sampled = self._stratified_sample(failures)
+            logger.info(f"  Stratified sampling: {len(sampled)}/{len(failures)} failures "
+                         f"(by severity buckets)")
+        else:
+            sampled = failures
 
+        # Build cross-trajectory context
+        batch_context = ""
+        if len(sampled) >= 3:
+            batch_context = await self._build_batch_context(sampled)
+            if batch_context:
+                logger.info(f"  Batch context: {batch_context[:100]}...")
+
+        # Individual analysis with batch context
         reflections = []
-        for t in failures:
-            reflection = await self.analyze(t)
+        for t in sampled:
+            reflection = await self.analyze(t, batch_context=batch_context)
             reflections.append(reflection)
 
         return reflections
