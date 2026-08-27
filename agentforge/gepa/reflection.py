@@ -12,16 +12,22 @@ led to task failure.
 Output ONLY a JSON object:
 {
   "root_cause": "<one sentence explaining why the plan caused failure>",
-  "category": "<missing_context | wrong_order | too_vague | over_scoped>",
+  "category": "<missing_context | wrong_order | too_vague | over_scoped | task_defect | verifier_defect | leakage | infrastructure>",
   "which_rule_violated": null,
   "suggested_fix": "<specific change to the plan or rules that would prevent this>"
 }
 
-Categories:
+Categories (agent failures — the Planner's plan was the cause):
 - missing_context: Planner didn't gather enough information before proposing changes
 - wrong_order: Steps were in the wrong order
 - too_vague: Plan steps were too generic ("fix the bug")
-- over_scoped: Plan tried to do too much at once"""
+- over_scoped: Plan tried to do too much at once
+
+Categories (non-agent failures — the plan was fine, the eval itself was broken):
+- task_defect: the task's problem.md / eval.yaml / tests are wrong or inconsistent
+- verifier_defect: the tests or scoring mis-score, or the reward can be hacked
+- leakage: hidden ground truth (e.g. an answer key) was exposed to the agent
+- infrastructure: timeout, missing pytest, or the environment failed to start"""
 
 BATCH_CONTEXT_PROMPT = """You are analyzing a batch of agent failure summaries to identify
 common themes BEFORE individual analysis.
@@ -36,6 +42,23 @@ Output ONLY a JSON object:
   ],
   "summary": "<one paragraph describing the overall pattern across all failures>"
 }"""
+
+
+def _format_diff_summary(final_diff: dict, max_chars: int = 1500) -> str:
+    """Build a size-capped, human/LLM-readable summary of a terminal diff."""
+    if not final_diff:
+        return ""
+    stat = (
+        f"changed={len(final_diff.get('changed_files', []))} files, "
+        f"+{final_diff.get('additions', 0)}/-{final_diff.get('deletions', 0)}, "
+        f"tests_changed={bool(final_diff.get('tests_changed'))}"
+    )
+    unified = final_diff.get("unified", "")
+    truncated = unified[:max_chars]
+    if len(unified) > max_chars:
+        truncated += f"\n... [diff truncated, {len(unified)} total chars]"
+    return f"{stat}\n{truncated}".strip()
+
 
 class ReflectionEngine:
     def __init__(self, client: AsyncOpenAI, tasks_dir: str, model: str = "gpt-4o",
@@ -59,6 +82,10 @@ class ReflectionEngine:
             for s in coder_steps
         )
 
+        # Format diff summary (may be empty if no final_diff in trajectory)
+        final_diff = trajectory.get("final_diff", {})
+        diff_summary = _format_diff_summary(final_diff)
+
         context_block = ""
         if batch_context:
             context_block = f"Context from analyzing all failures in this batch:\n{batch_context}\n\n"
@@ -72,6 +99,8 @@ Coder Execution Steps:
 
 Tester Result: {tester_result}
 Final Score: {score_total}
+Final Diff Summary:
+{diff_summary or "(no file changes recorded)"}
 
 Why did this plan fail?"""
 
