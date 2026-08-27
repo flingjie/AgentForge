@@ -1,5 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
+
+
+NON_AGENT_CATEGORIES = ("task_defect", "verifier_defect", "leakage", "infrastructure")
 
 
 @dataclass
@@ -25,6 +28,7 @@ class Task:
     code_dir: str
     tests_dir: str
     eval_config: EvalConfig
+    spec_path: Optional[str] = None
 
 
 @dataclass
@@ -68,6 +72,7 @@ class Trajectory:
     coder_steps: list[CoderStep]
     tester: TesterOutput
     score: Score
+    final_diff: dict = field(default_factory=dict)
 
 
 @dataclass
