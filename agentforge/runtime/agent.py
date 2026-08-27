@@ -8,7 +8,7 @@ from agentforge.runtime.tester import TesterNode, _format_failure_feedback
 from agentforge.config import Config
 from agentforge.metrics import LoopMetrics
 from agentforge import state as task_state
-from agentforge.trajectory.snapshot import snapshot_tree
+from agentforge.trajectory.snapshot import snapshot_workspace
 
 
 class AgentGraph:
@@ -37,7 +37,7 @@ class AgentGraph:
     async def run(self, task, dry_run: bool = False) -> dict:
         metrics = LoopMetrics()
         state: dict = {"task": task}
-        state["snapshot_before"] = snapshot_tree(task.code_dir)
+        state["snapshot_before"] = snapshot_workspace(task.code_dir, task.tests_dir)
 
         # Inject previous failure context into planner
         failure_hint = task_state.failure_context(task.slug)
@@ -125,5 +125,5 @@ class AgentGraph:
             task_state.record_run(task.slug, passed=True)
 
         state["metrics"] = metrics
-        state["snapshot_after"] = snapshot_tree(task.code_dir)
+        state["snapshot_after"] = snapshot_workspace(task.code_dir, task.tests_dir)
         return state

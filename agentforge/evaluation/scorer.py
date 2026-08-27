@@ -31,7 +31,7 @@ def _parse_known_issues(spec_text: str) -> tuple[str, int]:
     """
     m = re.search(r"##\s*Known Issues\s*\n(.*?)(?=\n##\s|\Z)", spec_text, re.DOTALL)
     if not m:
-        return "", 1
+        raise ValueError("Task.md is missing a '## Known Issues' section")
     section = m.group(1).strip()
     count = len(re.findall(r"^\s*\d+[\.\)]\s+", section, re.MULTILINE))
     return section, count if count > 0 else 1

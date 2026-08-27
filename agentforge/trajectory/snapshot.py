@@ -21,7 +21,7 @@ def snapshot_tree(root: str) -> dict[str, str]:
     for p in sorted(root_path.rglob("*")):
         if not p.is_file():
             continue
-        if any(part in _SKIP_DIRS for part in p.parts):
+        if any(part in _SKIP_DIRS for part in p.relative_to(root_path).parts):
             continue
         try:
             snapshot[str(p.relative_to(root_path))] = p.read_text()
@@ -29,6 +29,17 @@ def snapshot_tree(root: str) -> dict[str, str]:
             # Skip binary or unreadable files
             continue
     return snapshot
+
+
+def snapshot_workspace(code_dir: str, tests_dir: str) -> dict[str, str]:
+    """Snapshot code/ and tests/ trees with key prefixes for diffing.
+
+    Keys are `code/<relpath>` and `tests/<relpath>` so that compute_final_diff
+    can tell test-file changes apart from implementation changes.
+    """
+    code = {f"code/{k}": v for k, v in snapshot_tree(code_dir).items()}
+    tests = {f"tests/{k}": v for k, v in snapshot_tree(tests_dir).items()}
+    return {**code, **tests}
 
 
 def compute_final_diff(before: dict[str, str], after: dict[str, str]) -> dict:
@@ -46,7 +57,7 @@ def compute_final_diff(before: dict[str, str], after: dict[str, str]) -> dict:
             fromfile=f"a/{path}", tofile=f"b/{path}",
         ))
         unified_lines.extend(diff)
-        for line in diff[2:]:  # skip the two file-header lines
+        for line in diff:
             if line.startswith("+") and not line.startswith("+++"):
                 additions += 1
             elif line.startswith("-") and not line.startswith("---"):

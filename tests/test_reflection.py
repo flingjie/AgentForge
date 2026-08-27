@@ -86,3 +86,14 @@ async def test_analyze_non_agent_category():
     }
     result = await engine.analyze(traj)
     assert result.category == "leakage"
+
+
+def test_format_diff_summary_truncates():
+    from agentforge.gepa.reflection import _format_diff_summary
+    fd = {
+        "changed_files": ["code/a.py"],
+        "additions": 1, "deletions": 0, "tests_changed": False,
+        "unified": "+" * 2000,
+    }
+    out = _format_diff_summary(fd, max_chars=100)
+    assert "... [diff truncated" in out

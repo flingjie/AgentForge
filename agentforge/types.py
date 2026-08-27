@@ -79,7 +79,7 @@ class Trajectory:
 class Reflection:
     task_id: str
     root_cause: str
-    category: str  # "missing_context" | "wrong_order" | "too_vague" | "over_scoped"
+    category: str  # agent: missing_context|wrong_order|too_vague|over_scoped; non-agent: see NON_AGENT_CATEGORIES
     which_rule_violated: Optional[str]
     suggested_fix: str
 

@@ -118,11 +118,11 @@ async def test_score_with_quality_review_missing_task_md_raises():
             await scorer.score_with_quality(task, code_dir=str(code_dir))
 
 
-def test_parse_known_issues_no_section():
+def test_parse_known_issues_no_section_raises():
+    import pytest
     from agentforge.evaluation.scorer import _parse_known_issues
-    text, count = _parse_known_issues("# No issues here\n\nSome prose.\n")
-    assert count == 1
-    assert text == ""
+    with pytest.raises(ValueError):
+        _parse_known_issues("# No issues here\n\nSome prose.\n")
 
 
 def test_parse_known_issues_empty_section():
