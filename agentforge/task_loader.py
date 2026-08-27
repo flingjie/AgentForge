@@ -15,6 +15,8 @@ def load_task(task_dir: str) -> Task:
     with open(p / "eval.yaml", "r") as f:
         eval_data = yaml.safe_load(f)
 
+    spec_path = p / "Task.md"
+
     return Task(
         id=task_id,
         slug=slug,
@@ -24,7 +26,8 @@ def load_task(task_dir: str) -> Task:
         eval_config=EvalConfig(
             type=eval_data["type"],
             scoring=eval_data["scoring"],
-        )
+        ),
+        spec_path=str(spec_path) if spec_path.exists() else None,
     )
 
 

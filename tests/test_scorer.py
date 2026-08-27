@@ -71,3 +71,48 @@ async def test_score_with_quality_implementation():
         assert score.pytest == 1.0
         assert score.code_quality == (4 - 1) / 4
         assert score.total == 0.6 * 1.0 + 0.4 * score.code_quality
+
+
+@pytest.mark.asyncio
+async def test_score_with_quality_review_reads_task_md():
+    import json
+
+    judge = AsyncMock()
+    judge.chat.completions.create = AsyncMock(return_value=MagicMock(
+        choices=[MagicMock(message=MagicMock(content=json.dumps({"issues_found": 2, "suggestion_quality": 4, "reasoning": "ok"})))],
+        usage=MagicMock(total_tokens=50),
+    ))
+    with tempfile.TemporaryDirectory() as tmp:
+        code_dir = Path(tmp) / "code"
+        code_dir.mkdir()
+        (code_dir / "review.md").write_text("1. hardcoded creds\n2. sql injection\n")
+        (Path(tmp) / "Task.md").write_text(
+            "# Task Spec\n\n## Known Issues\n\n1. Hardcoded credentials\n2. SQL injection\n3. Missing authz\n"
+        )
+        task = Task(
+            id="005", slug="review", problem_path=f"{tmp}/problem.md",
+            code_dir=str(code_dir), tests_dir=f"{tmp}/tests",
+            eval_config=EvalConfig(type="review", scoring={"issues_found": 0.5, "suggestion_quality": 0.5}),
+            spec_path=f"{tmp}/Task.md",
+        )
+        scorer = Scorer(judge_client=judge)
+        score = await scorer.score_with_quality(task, code_dir=str(code_dir))
+        assert score.issues_found == 2 / 3
+        assert score.suggestion_quality == (4 - 1) / 4
+        assert score.total == 0.5 * (2 / 3) + 0.5 * (3 / 4)
+
+
+@pytest.mark.asyncio
+async def test_score_with_quality_review_missing_task_md_raises():
+    with tempfile.TemporaryDirectory() as tmp:
+        code_dir = Path(tmp) / "code"
+        code_dir.mkdir()
+        task = Task(
+            id="005", slug="review", problem_path=f"{tmp}/problem.md",
+            code_dir=str(code_dir), tests_dir=f"{tmp}/tests",
+            eval_config=EvalConfig(type="review", scoring={}),
+            spec_path=None,
+        )
+        scorer = Scorer()
+        with pytest.raises(ValueError):
+            await scorer.score_with_quality(task, code_dir=str(code_dir))

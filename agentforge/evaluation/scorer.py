@@ -22,6 +22,19 @@ Rate the review on:
 
 Output ONLY JSON: {{"issues_found": <int>, "suggestion_quality": <int 1-5>, "reasoning": "<one sentence>"}}"""
 
+
+def _parse_known_issues(spec_text: str) -> tuple[str, int]:
+    """Extract the Known Issues section and count enumerated issues from a Task.md.
+
+    Returns (known_issues_text, total_issues). Falls back to the whole text and
+    a count of 1 to avoid division by zero.
+    """
+    m = re.search(r"##\s*Known Issues\s*\n(.*?)(?=\n##\s|\Z)", spec_text, re.DOTALL)
+    section = m.group(1).strip() if m else spec_text.strip()
+    count = len(re.findall(r"^\s*\d+[\.\)]\s+", section, re.MULTILINE))
+    return section, count if count > 0 else 1
+
+
 class Scorer:
     def __init__(self, judge_client: AsyncOpenAI | None = None, judge_model: str = "qwen3-max"):
         self.judge = judge_client
@@ -81,6 +94,13 @@ class Scorer:
 
         Accepts optional tester_output to avoid re-running pytest.
         """
+        if task.eval_config.type == "review" and (not task.spec_path or not Path(task.spec_path).exists()):
+            raise ValueError(
+                f"Review task {task.id} is missing its control-plane Task.md "
+                f"(spec_path={task.spec_path}). Hidden truth must live in "
+                f"Task.md, not problem.md."
+            )
+
         base_score = self.score(task, code_dir, tester_output=tester_output)
 
         if not self.judge:
@@ -120,9 +140,8 @@ class Scorer:
             if review_path.exists():
                 review_text = review_path.read_text()[:3000]
 
-            problem_path = Path(task.problem_path)
-            known_issues = problem_path.read_text() if problem_path.exists() else "3 issues to find"
-            total_issues = 3  # default
+            spec_text = Path(task.spec_path).read_text()
+            known_issues, total_issues = _parse_known_issues(spec_text)
 
             resp = await call_llm(self.judge,
                 model=self.judge_model,
