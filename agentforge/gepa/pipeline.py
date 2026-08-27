@@ -7,6 +7,7 @@ from agentforge.gepa.pattern_mining import PatternMiner
 from agentforge.gepa.skill_gen import SkillGenerator
 from agentforge.gepa.validator import Validator
 from agentforge.skill_loader import load_skill, save_skill
+from agentforge.gepa.defect_report import partition_reflections, write_defect_report
 from agentforge.trajectory.recorder import TrajectoryRecorder
 from agentforge.runtime.agent import AgentGraph
 from agentforge.evaluation.scorer import Scorer
@@ -42,12 +43,30 @@ class OptimizationPipeline:
         logger.info("Step 2: Reflection — analyzing failures...")
         reflections = await self.reflection.analyze_failures(trajectories)
         logger.info(f"  {len(reflections)} reflections generated")
-        if len(reflections) < 3:
-            return {"status": "skipped", "reason": f"Only {len(reflections)} failures (need ≥3)"}
+
+        # Partition: agent failures vs non-agent (task/verifier/leakage/infra) defects
+        agent_reflections, defect_reflections = partition_reflections(reflections)
+        if defect_reflections:
+            report_path = write_defect_report(
+                defect_reflections, self.config.reports_dir, old_version,
+            )
+            logger.info(
+                f"  {len(defect_reflections)} non-agent failure(s) → {report_path}"
+            )
+
+        if len(agent_reflections) < self.config.gepa_min_failures:
+            return {
+                "status": "skipped",
+                "reason": (
+                    f"Only {len(agent_reflections)} agent failures "
+                    f"(need ≥{self.config.gepa_min_failures}); "
+                    f"{len(defect_reflections)} non-agent failure(s) excluded"
+                ),
+            }
 
         # Step 3: Pattern Mining
         logger.info("Step 3: Pattern Mining — finding common failure patterns...")
-        patterns = await self.pattern_miner.mine(reflections)
+        patterns = await self.pattern_miner.mine(agent_reflections)
         logger.info(f"  {len(patterns)} patterns found")
         if not patterns:
             return {"status": "skipped", "reason": "No patterns with ≥3 cases found"}

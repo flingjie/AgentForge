@@ -15,6 +15,7 @@ class Config:
         self.data_dir = PROJECT_ROOT / "data"
         self.trajectories_dir = self.data_dir / "trajectories"
         self.results_dir = self.data_dir / "results"
+        self.reports_dir = self.data_dir / "reports"
         self.agent_model = "qwen3-coder-next"
         self.judge_model = "qwen3-max"
         self.max_planner_rules = 8
@@ -25,5 +26,5 @@ class Config:
         self.gepa_min_pattern_cases = 3
 
     def ensure_dirs(self):
-        for d in [self.trajectories_dir, self.results_dir]:
+        for d in [self.trajectories_dir, self.results_dir, self.reports_dir]:
             d.mkdir(parents=True, exist_ok=True)
