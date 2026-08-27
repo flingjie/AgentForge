@@ -4,6 +4,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from agentforge.types import Trajectory
+from agentforge.trajectory.snapshot import compute_final_diff
 
 class TrajectoryRecorder:
     def __init__(self, output_path: str):
@@ -14,6 +15,10 @@ class TrajectoryRecorder:
         planner_output = state.get("planner_output")
         tester_output = state.get("tester_output")
         score = state.get("score")
+        final_diff = compute_final_diff(
+            state.get("snapshot_before", {}),
+            state.get("snapshot_after", {}),
+        )
 
         trajectory = Trajectory(
             task_id=task.id,
@@ -23,6 +28,7 @@ class TrajectoryRecorder:
             coder_steps=state.get("coder_steps", []),
             tester=tester_output,
             score=score,
+            final_diff=final_diff,
         )
 
         record = {
@@ -54,6 +60,7 @@ class TrajectoryRecorder:
                 "pytest": trajectory.score.pytest if trajectory.score else None,
                 "code_quality": trajectory.score.code_quality if trajectory.score else None,
             },
+            "final_diff": final_diff,
         }
 
         # Include loop health metrics when available

@@ -8,6 +8,7 @@ from agentforge.runtime.tester import TesterNode, _format_failure_feedback
 from agentforge.config import Config
 from agentforge.metrics import LoopMetrics
 from agentforge import state as task_state
+from agentforge.trajectory.snapshot import snapshot_tree
 
 
 class AgentGraph:
@@ -36,6 +37,7 @@ class AgentGraph:
     async def run(self, task, dry_run: bool = False) -> dict:
         metrics = LoopMetrics()
         state: dict = {"task": task}
+        state["snapshot_before"] = snapshot_tree(task.code_dir)
 
         # Inject previous failure context into planner
         failure_hint = task_state.failure_context(task.slug)
@@ -54,6 +56,7 @@ class AgentGraph:
         metrics.rule_coverage_pct = rc.get("coverage_pct", 0.0)
 
         if dry_run:
+            state["snapshot_after"] = dict(state["snapshot_before"])
             state["metrics"] = metrics
             return state
 
@@ -122,4 +125,5 @@ class AgentGraph:
             task_state.record_run(task.slug, passed=True)
 
         state["metrics"] = metrics
+        state["snapshot_after"] = snapshot_tree(task.code_dir)
         return state
