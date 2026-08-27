@@ -26,11 +26,13 @@ Output ONLY JSON: {{"issues_found": <int>, "suggestion_quality": <int 1-5>, "rea
 def _parse_known_issues(spec_text: str) -> tuple[str, int]:
     """Extract the Known Issues section and count enumerated issues from a Task.md.
 
-    Returns (known_issues_text, total_issues). Falls back to the whole text and
-    a count of 1 to avoid division by zero.
+    Returns (known_issues_text, total_issues). Returns ("", 1) if no Known Issues
+    section exists to avoid counting unrelated numbered lists.
     """
     m = re.search(r"##\s*Known Issues\s*\n(.*?)(?=\n##\s|\Z)", spec_text, re.DOTALL)
-    section = m.group(1).strip() if m else spec_text.strip()
+    if not m:
+        return "", 1
+    section = m.group(1).strip()
     count = len(re.findall(r"^\s*\d+[\.\)]\s+", section, re.MULTILINE))
     return section, count if count > 0 else 1
 

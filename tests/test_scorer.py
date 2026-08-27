@@ -116,3 +116,33 @@ async def test_score_with_quality_review_missing_task_md_raises():
         scorer = Scorer()
         with pytest.raises(ValueError):
             await scorer.score_with_quality(task, code_dir=str(code_dir))
+
+
+def test_parse_known_issues_no_section():
+    from agentforge.evaluation.scorer import _parse_known_issues
+    text, count = _parse_known_issues("# No issues here\n\nSome prose.\n")
+    assert count == 1
+    assert text == ""
+
+
+def test_parse_known_issues_empty_section():
+    from agentforge.evaluation.scorer import _parse_known_issues
+    text, count = _parse_known_issues("## Known Issues\n")
+    assert count == 1
+
+
+def test_parse_known_issues_no_enumerated_entries():
+    from agentforge.evaluation.scorer import _parse_known_issues
+    text, count = _parse_known_issues("## Known Issues\n\nJust prose, no numbered list.\n")
+    assert count == 1
+
+
+def test_parse_known_issues_does_not_count_other_sections():
+    from agentforge.evaluation.scorer import _parse_known_issues
+    spec = (
+        "## Other Section\n\n1. First step\n2. Second step\n\n"
+        "## Known Issues\n\n1. Real issue\n"
+    )
+    text, count = _parse_known_issues(spec)
+    assert count == 1
+    assert "Real issue" in text
